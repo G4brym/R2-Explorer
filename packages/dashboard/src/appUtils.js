@@ -119,6 +119,9 @@ export const decode = (key) => {
 	return decodeURIComponent(escape(atob(key)));
 };
 
+// A base64 key may contain "/", which must stay inside one URL segment.
+export const encodeObjectKeySegment = (key) => encodeURIComponent(encode(key));
+
 export const apiHandler = {
 	createFolder: (key, bucket) => {
 		return api.post(`/buckets/${bucket}/folder`, {
@@ -151,7 +154,7 @@ export const apiHandler = {
 			extra.onDownloadProgress = onDownloadProgress;
 		}
 
-		return api.get(`/buckets/${bucket}/${encode(key)}`, extra);
+		return api.get(`/buckets/${bucket}/${encodeObjectKeySegment(key)}`, extra);
 	},
 	headFile: async (bucket, key) => {
 		let prefix = "";
@@ -159,7 +162,9 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.get(`/buckets/${bucket}/${encode(key)}/head`);
+		const resp = await api.get(
+			`/buckets/${bucket}/${encodeObjectKeySegment(key)}/head`,
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);
@@ -183,10 +188,13 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.post(`/buckets/${bucket}/${encode(key)}`, {
-			customMetadata: customMetadata,
-			httpMetadata: httpMetadata,
-		});
+		const resp = await api.post(
+			`/buckets/${bucket}/${encodeObjectKeySegment(key)}`,
+			{
+				customMetadata: customMetadata,
+				httpMetadata: httpMetadata,
+			},
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);
@@ -399,7 +407,10 @@ export const apiHandler = {
 		return [...contentFolders, ...contentFiles];
 	},
 	createShareLink: (bucket, key, options) => {
-		return api.post(`/buckets/${bucket}/${encode(key)}/share`, options);
+		return api.post(
+			`/buckets/${bucket}/${encodeObjectKeySegment(key)}/share`,
+			options,
+		);
 	},
 	listShares: (bucket) => {
 		return api.get(`/buckets/${bucket}/shares`);

@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
-import { deleteObject, BUCKET } from "./helpers";
-import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 
 test.describe("File upload", () => {
 	let tmpFile: string;
@@ -38,7 +38,6 @@ test.describe("File upload", () => {
 
 test.describe("File download", () => {
 	test.beforeAll(async ({ request }) => {
-		const { uploadFile } = await import("./helpers");
 		await uploadFile(request, "e2e-download-me.txt", "download this content");
 	});
 
@@ -61,5 +60,41 @@ test.describe("File download", () => {
 		// Verify download was triggered
 		const download = await downloadPromise;
 		expect(download.suggestedFilename()).toBe("e2e-download-me.txt");
+	});
+
+	test("downloads the original bytes when the base64 key contains a slash", async ({
+		page,
+		request,
+	}) => {
+		const folder = "testfolder";
+		const filename = "사과.png";
+		const key = `${folder}/${filename}`;
+		// A 1×1 PNG with an object key whose Base64 representation contains "/".
+		const contents = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aAt8AAAAASUVORK5CYII=",
+			"base64",
+		);
+		await uploadFile(request, key, contents, "image/png");
+
+		try {
+			await page.goto(`/${BUCKET}/files`);
+			await page
+				.getByRole("cell", { name: `${folder}/`, exact: true })
+				.dblclick();
+			const file = page.getByRole("cell", { name: filename, exact: true });
+			await expect(file).toBeVisible();
+
+			await file.click({ button: "right" });
+			const downloadPromise = page.waitForEvent("download");
+			await page.locator(".q-menu").getByText("Download").click();
+			const download = await downloadPromise;
+
+			expect(download.suggestedFilename()).toBe(filename);
+			expect(await fs.promises.readFile(await download.path())).toEqual(
+				contents,
+			);
+		} finally {
+			await deleteObject(request, key);
+		}
 	});
 });
