@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 
 // Mock quasar — avoid importing the full framework, provide only what components need
 vi.mock("quasar", () => ({
+ Dark: { set: vi.fn() },
 	useQuasar: () => ({
 		notify: vi.fn(),
 		dialog: vi.fn(),
