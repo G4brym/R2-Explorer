@@ -3,6 +3,7 @@
     <q-item clickable v-close-popup @click="openObject">
       <q-item-section>Open</q-item-section>
     </q-item>
+    <DownloadZip v-if="prop.row.type === 'folder'" menu :rows="[prop.row]" :bucket="selectedBucket" />
     <q-item clickable v-close-popup @click="downloadObject" v-if="prop.row.type === 'file'">
       <q-item-section>Download</q-item-section>
     </q-item>
@@ -41,12 +42,14 @@
   </q-list>
 </template>
 <script>
+import DownloadZip from "components/files/DownloadZip.vue";
 import { useQuasar } from "quasar";
 import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
 import { useMainStore } from "stores/main-store";
 
 export default {
 	name: "FileContextMenu",
+	components: { DownloadZip },
 	props: {
 		prop: {},
 	},

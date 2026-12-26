@@ -31,7 +31,7 @@ test.describe("Context menu", () => {
 		await expect(menu.getByText("Delete")).toBeVisible();
 	});
 
-	test("shows folder menu items on right-click (no Download/Rename)", async ({
+	test("shows folder menu items on right-click (ZIP instead of direct download)", async ({
 		page,
 	}) => {
 		await page.goto(`/${BUCKET}/files`);
@@ -48,7 +48,7 @@ test.describe("Context menu", () => {
 		await expect(menu.getByText("Delete")).toBeVisible();
 
 		// Should NOT have file-only items
-		await expect(menu.getByText("Download")).not.toBeVisible();
+		await expect(menu.getByText("Download", { exact: true })).not.toBeVisible();
 		await expect(menu.getByText("Rename")).not.toBeVisible();
 		await expect(menu.getByText("Update Metadata")).not.toBeVisible();
 	});

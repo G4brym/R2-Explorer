@@ -53,7 +53,7 @@ describe("FileContextMenu", () => {
 		const text = wrapper.text();
 		expect(text).toContain("Open");
 		expect(text).toContain("Delete");
-		expect(text).not.toContain("Download");
+		expect(text).toContain("Download ZIP");
 		expect(text).not.toContain("Rename");
 		expect(text).not.toContain("Update Metadata");
 		expect(text).not.toContain("Create Share Link");
