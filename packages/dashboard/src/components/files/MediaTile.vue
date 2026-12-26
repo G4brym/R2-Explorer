@@ -1,0 +1,56 @@
+<template>
+  <div ref="tile" class="media-tile flex flex-center">
+    <img v-if="url && !video" :src="url" alt="" @error="release" />
+    <video v-else-if="url" muted playsinline preload="metadata" :src="url+'#t=0.1'" @error="release" />
+    <q-icon v-else :name="row.icon" :color="row.color" size="54px" />
+  </div>
+</template>
+<script setup>
+import { api } from "boot/axios";
+import { onBeforeUnmount, onMounted, ref } from "vue";
+const props = defineProps({ bucket: String, row: Object });
+const tile = ref(null);
+const url = ref("");
+const video = /\.(mp4|webm|mov)$/i.test(props.row.key);
+let observer;
+let controller;
+function release() {
+	controller?.abort();
+	if (url.value) URL.revokeObjectURL(url.value);
+	url.value = "";
+}
+onMounted(() => {
+	if (
+		props.row.sizeRaw > 32 * 1024 * 1024 ||
+		!(video || /\.(avif|gif|jpe?g|png|webp)$/i.test(props.row.key))
+	)
+		return;
+	observer = new IntersectionObserver(
+		async ([entry]) => {
+			release();
+			if (!entry.isIntersecting) return;
+			controller = new AbortController();
+			const { signal } = controller;
+			try {
+				const { data } = await api.get(
+					`/buckets/${props.bucket}/${encodeURIComponent(props.row.hash)}`,
+					{ responseType: "blob", signal },
+				);
+				if (!signal.aborted) url.value = URL.createObjectURL(data);
+			} catch {
+				/* The icon remains available for unreadable media. */
+			}
+		},
+		{ rootMargin: "120px" },
+	);
+	observer.observe(tile.value);
+});
+onBeforeUnmount(() => {
+	observer?.disconnect();
+	release();
+});
+</script>
+<style scoped>
+.media-tile { height: 142px; background: rgba(100,130,140,.08); }
+.media-tile img,.media-tile video {width:100%;height:100%;object-fit:contain;max-height:142px;}
+</style>

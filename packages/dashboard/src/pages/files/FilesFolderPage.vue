@@ -6,6 +6,7 @@
         <q-breadcrumbs class="col">
           <q-breadcrumbs-el style="cursor: pointer" v-for="obj in breadcrumbs" :key="obj.name" :label="obj.name" @click="breadcrumbsClick(obj)" />
         </q-breadcrumbs>
+        <q-btn flat round :icon="grid?'view_list':'grid_view'" :aria-label="grid?'List view':'Grid view'" @click="toggleGrid" />
         <q-input
           dense
           outlined
@@ -45,6 +46,7 @@
         </div>
         <q-table
           ref="table"
+          :grid="grid"
           :rows="rows"
           :columns="columns"
           row-key="key"
@@ -61,6 +63,19 @@
           @row-click="openRowDlbClick"
         >
 
+          <template #item="prop">
+            <div class="q-pa-xs col-6 col-sm-4 col-md-3 col-xl-2">
+              <q-card flat bordered tabindex="0" class="file-tile cursor-pointer" :class="{'text-primary':prop.selected}" @keydown.self="tileKey($event,prop.row)" @dblclick="openObject(prop.row)" @click="openRowDlbClick($event,prop.row)">
+                <MediaTile :key="prop.row.key+prop.row.timestamp" :bucket="selectedBucket" :row="prop.row" />
+                <div class="row items-center no-wrap">
+                  <q-checkbox v-model="prop.selected" :aria-label="'Select '+prop.row.name" />
+                  <div class="col ellipsis" :title="prop.row.name">{{prop.row.name}}</div>
+                  <q-btn round flat icon="more_vert" aria-label="Actions" @click.stop><q-menu><FileContextMenu :prop="prop" @openObject="openObject" @deleteObject="$refs.options.deleteObject" @renameObject="$refs.options.renameObject" @duplicateObject="$refs.options.duplicateObject" @updateMetadataObject="$refs.options.updateMetadataObject" @createShareLink="$refs.shareFile.openCreateShare" /></q-menu></q-btn>
+                </div>
+                <q-menu context-menu touch-position><FileContextMenu :prop="prop" @openObject="openObject" @deleteObject="$refs.options.deleteObject" @renameObject="$refs.options.renameObject" @duplicateObject="$refs.options.duplicateObject" @updateMetadataObject="$refs.options.updateMetadataObject" @createShareLink="$refs.shareFile.openCreateShare" /></q-menu>
+              </q-card>
+            </div>
+          </template>
           <template v-slot:loading>
               <div class="full-width q-my-lg">
                   <h6 class="flex items-center justify-center">
@@ -130,6 +145,7 @@
 <script>
 import DownloadZip from "components/files/DownloadZip.vue";
 import FileOptions from "components/files/FileOptions.vue";
+import MediaTile from "components/files/MediaTile.vue";
 import RecycleBin from "components/files/RecycleBin.vue";
 import ShareFile from "components/files/ShareFile.vue";
 import FilePreview from "components/preview/FilePreview.vue";
@@ -143,6 +159,7 @@ import { ROOT_FOLDER, apiHandler, decode, encode } from "../../appUtils";
 export default defineComponent({
 	name: "FilesIndexPage",
 	components: {
+		MediaTile,
 		DownloadZip,
 		RecycleBin,
 		FileContextMenu,
@@ -152,6 +169,7 @@ export default defineComponent({
 		ShareFile,
 	},
 	data: () => ({
+		grid: false,
 		selection: [],
 		anchor: null,
 		working: false,
@@ -271,6 +289,35 @@ export default defineComponent({
 		},
 	},
 	methods: {
+		toggleGrid() {
+			this.grid = !this.grid;
+			try {
+				localStorage.setItem("r2:grid", String(this.grid));
+			} catch {}
+		},
+		tileKey(event, row) {
+			if (event.key === "Enter") return this.openObject(row);
+			if (
+				!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+			)
+				return;
+			event.preventDefault();
+			const tiles = [
+				...this.$refs.pageContainer.querySelectorAll(".file-tile"),
+			];
+			const columns = tiles.filter(
+				(t) =>
+					t.getBoundingClientRect().top ===
+					tiles[0].getBoundingClientRect().top,
+			).length;
+			const step = {
+				ArrowLeft: -1,
+				ArrowRight: 1,
+				ArrowUp: -columns,
+				ArrowDown: columns,
+			}[event.key];
+			tiles[tiles.indexOf(event.target) + step]?.focus();
+		},
 		rememberSelection({ rows }) {
 			this.anchor = rows.length === 1 ? rows[0] : null;
 		},
@@ -502,6 +549,9 @@ export default defineComponent({
 	},
 	mounted() {
 		this.$refs.table.sort("name");
+		try {
+			this.grid = localStorage.getItem("r2:grid") === "true";
+		} catch {}
 
 		this.$bus.on("fetchFiles", this.resetAndFetchFiles);
 
