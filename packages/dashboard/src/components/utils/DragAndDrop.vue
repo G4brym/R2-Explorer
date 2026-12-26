@@ -20,14 +20,19 @@
   <input style="display: none" @change="inputFiles" type="file" name="files[]" ref="filesUploader" multiple/>
   <input style="display: none" @change="inputFolders" type="file" webkitdirectory name="files[]" ref="foldersUploader"
          multiple/>
+
+  <upload-panel v-if="!mainStore.apiReadonly" />
 </template>
 
 <script>
 import { useQuasar } from "quasar";
-import { ROOT_FOLDER, apiHandler, decode, sleep } from "src/appUtils";
+import { ROOT_FOLDER, apiHandler, decode } from "src/appUtils";
 import { useMainStore } from "stores/main-store";
+import UploadPanel from "./UploadPanel.vue";
+import { enqueue, setOnIdle } from "./uploadManager";
 
 export default {
+	components: { UploadPanel },
 	data: () => ({
 		isHover: false,
 		filelist: [], // Store our uploaded files
@@ -89,9 +94,10 @@ export default {
 			}
 		},
 		inputFiles(event) {
-			this.uploadFiles({
-				"": event.target.files,
-			});
+			const files = Array.from(event.target.files);
+			// Allow selecting the same file again
+			event.target.value = "";
+			this.uploadFiles({ "": files });
 		},
 		inputFolders(event) {
 			const folders = {};
@@ -106,49 +112,29 @@ export default {
 				folders[path].push(file);
 			}
 
+			// Allow selecting the same folder again
+			event.target.value = "";
 			this.uploadFiles(folders);
 		},
 		async uploadFiles(folders) {
-			let totalFiles = 0;
-			let totalSize = 0;
-			const filenames = [];
+			// Captured now, as the user can navigate while folders are created
+			const bucket = this.selectedBucket;
+			const parentFolder = this.selectedFolder;
+			const uploads = [];
+			let createdFolders = false;
 
-			// Create folders and count files
 			for (const [folder, files] of Object.entries(folders)) {
-				// if (folder.slice(-1) === '/') {
-				//   folder = folder.slice(0, -1)
-				// }
-
 				if (folder !== "") {
-					const folderKey = `${this.selectedFolder + folder}/`;
-
-					await apiHandler.createFolder(folderKey, this.selectedBucket);
+					try {
+						await apiHandler.createFolder(`${parentFolder + folder}/`, bucket);
+						createdFolders = true;
+					} catch (e) {
+						// Files can still be uploaded without the folder placeholder
+						console.error(`Unable to create folder ${folder}: ${e.message}`);
+					}
 				}
 
-				totalFiles += files.length;
-
-				for (const file of files) {
-					filenames.push(file.name);
-					totalSize += file.size;
-				}
-			}
-
-			this.$bus.emit("fetchFiles");
-			// self.$store.dispatch('addUploadingFiles', filenames)  // TODO!
-
-			const notif = this.q.notify({
-				group: false,
-				spinner: true,
-				message: `Uploading files 1/${filenames.length}...`,
-				caption: "0%",
-				timeout: 0,
-			});
-
-			// Upload files
-			let uploadCount = 0;
-			let uploadSize = 0;
-			for (const [folder, files] of Object.entries(folders)) {
-				let targetFolder = this.selectedFolder + folder;
+				let targetFolder = parentFolder + folder;
 				if (targetFolder.length > 0 && targetFolder.slice(-1) !== "/") {
 					targetFolder += "/";
 				}
@@ -158,98 +144,23 @@ export default {
 				}
 
 				for (const file of files) {
-					uploadCount += 1;
-
-					// Update notification with current file count
-					notif({
-						message: `Uploading files ${uploadCount}/${filenames.length}...`,
-					});
-
-					const key = targetFolder + file.name;
-
-					const chunkSize = 95 * 1024 * 1024;
-					// Files bigger than 100MB require multipart upload
-
-					try {
-						if (file.size > chunkSize) {
-							const { uploadId } = (
-								await apiHandler.multipartCreate(file, key, this.selectedBucket)
-							).data;
-
-							let partNumber = 1;
-							const parts = [];
-							// console.log('total: ', file.size)
-							// console.log('chunk: ', chunkSize)
-
-							for (let start = 0; start < file.size; start += chunkSize) {
-								const end = Math.min(start + chunkSize, file.size);
-								const chunk = file.slice(start, end);
-								// console.log(`${start} -> ${end}`)
-
-								const { data } = await apiHandler.multipartUpload(
-									uploadId,
-									partNumber,
-									this.selectedBucket,
-									key,
-									chunk,
-									(progressEvent) => {
-										//console.log((start + progressEvent.loaded) * 100 / file.size)
-										notif({
-											caption: `${Number.parseInt(((uploadSize + start + progressEvent.loaded) * 100) / totalSize)}%`,
-										});
-										// self.$store.dispatch('setUploadProgress', {
-										//   filename: file.name,
-										//   progress: (start + progressEvent.loaded) * 100 / file.size
-										// })  // TODO
-									},
-								);
-
-								parts.push(data);
-								partNumber += 1;
-							}
-
-							await apiHandler.multipartComplete(
-								file,
-								key,
-								this.selectedBucket,
-								parts,
-								uploadId,
-							);
-						} else {
-							await apiHandler.uploadObjects(
-								file,
-								key,
-								this.selectedBucket,
-								(progressEvent) => {
-									//console.log(progressEvent.loaded * 100 / file.size)
-									notif({
-										caption: `${Number.parseInt(((uploadSize + progressEvent.loaded) * 100) / totalSize)}%`,
-									});
-									// self.$store.dispatch('setUploadProgress', {
-									//   filename: file.name,
-									//   progress: progressEvent.loaded * 100 / file.size
-									// })  // TODO
-								},
-							);
-						}
-					} catch (e) {
-						console.error(`Unable to upload file ${file.name}: ${e.message}`);
-					}
-
-					uploadSize += file.size;
-
-					await sleep(200);
+					uploads.push({ file, key: targetFolder + file.name });
 				}
 			}
 
-			notif({
-				icon: "done", // we add an icon
-				spinner: false, // we reset the spinner setting so the icon can be displayed
-				caption: "100%",
-				message: "Files Uploaded!",
-				timeout: 5000, // we will timeout it in 5s
-			});
+			if (createdFolders) {
+				this.$bus.emit("fetchFiles");
+			}
 
+			await enqueue(uploads, bucket);
+		},
+		onUploadsFinished(count) {
+			this.q.notify({
+				group: false,
+				icon: "done",
+				message: count === 1 ? "File uploaded!" : `${count} files uploaded!`,
+				timeout: 5000,
+			});
 			this.$bus.emit("fetchFiles");
 		},
 		async traverseFileTree(item, path, folders, depth) {
@@ -331,6 +242,7 @@ export default {
 		},
 	},
 	mounted() {
+		setOnIdle(this.onUploadsFinished);
 		this.$bus.on("openFilesUploader", this.openFilesUploader);
 		this.$bus.on("openFoldersUploader", this.openFoldersUploader);
 	},
