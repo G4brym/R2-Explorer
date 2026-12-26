@@ -35,11 +35,22 @@
 
       <drag-and-drop ref="uploader">
 
+        <div v-if="selection.length" class="row items-center q-gutter-sm q-mb-sm" role="toolbar" aria-label="Selected items">
+          <strong>{{selection.length}} selected</strong>
+          <DownloadZip :bucket="selectedBucket" :rows="selection" />
+          <template v-if="!mainStore.apiReadonly">
+            <q-btn v-for="action in ['Copy','Move','Delete']" :key="action" flat dense :color="action==='Delete'?'negative':'primary'" :label="action" :disable="working" @click="batch(action)" />
+          </template>
+          <q-btn flat dense label="Clear selection" @click="selection=[]" />
+        </div>
         <q-table
           ref="table"
           :rows="rows"
           :columns="columns"
-          row-key="name"
+          row-key="key"
+          selection="multiple"
+          v-model:selected="selection"
+          @selection="rememberSelection"
           :loading="loading"
           :hide-pagination="true"
           :rows-per-page-options="[0]"
@@ -117,6 +128,7 @@
 </template>
 
 <script>
+import DownloadZip from "components/files/DownloadZip.vue";
 import FileOptions from "components/files/FileOptions.vue";
 import RecycleBin from "components/files/RecycleBin.vue";
 import ShareFile from "components/files/ShareFile.vue";
@@ -131,6 +143,7 @@ import { ROOT_FOLDER, apiHandler, decode, encode } from "../../appUtils";
 export default defineComponent({
 	name: "FilesIndexPage",
 	components: {
+		DownloadZip,
 		RecycleBin,
 		FileContextMenu,
 		FileOptions,
@@ -139,6 +152,9 @@ export default defineComponent({
 		ShareFile,
 	},
 	data: () => ({
+		selection: [],
+		anchor: null,
+		working: false,
 		loading: false,
 		loadingMore: false,
 		rows: [],
@@ -255,12 +271,111 @@ export default defineComponent({
 		},
 	},
 	methods: {
+		rememberSelection({ rows }) {
+			this.anchor = rows.length === 1 ? rows[0] : null;
+		},
+		async batch(action) {
+			const bucket = this.selectedBucket;
+			const rows = [...this.selection];
+			const deleting = action === "Delete";
+			const answer = await new Promise((resolve) =>
+				this.q
+					.dialog({
+						title: `${action} ${rows.length} selected items?`,
+						message: deleting
+							? "Includes nested files."
+							: "Destination folder from bucket root (leave empty for root)",
+						...(deleting ? {} : { prompt: { model: "", type: "text" } }),
+						cancel: true,
+						persistent: true,
+					})
+					.onOk((value) => resolve(value ?? ""))
+					.onDismiss(() => resolve(null)),
+			);
+			if (answer === null) return;
+			const path = deleting ? "" : answer.replace(/^\/+|\/+$/g, "");
+			const prefix = path ? `${path}/` : "";
+			if (
+				!deleting &&
+				rows.some((r) => r.type === "folder" && prefix.startsWith(r.key))
+			) {
+				this.q.notify({
+					type: "negative",
+					message: "Choose a destination outside the selected folders",
+				});
+				return;
+			}
+			this.working = true;
+			let done = 0;
+			let skipped = 0;
+			try {
+				for (const row of rows) {
+					const folder = row.type === "folder";
+					const objects = folder
+						? await apiHandler.fetchFile(bucket, row.key, "")
+						: [row];
+					if (folder && deleting) objects.push(row);
+					const target = prefix + row.name;
+					if (folder && !deleting && target !== row.key)
+						await apiHandler.createFolder(target, bucket);
+					let complete = true;
+					for (const obj of objects) {
+						if (deleting) await apiHandler.deleteObject(obj.key, bucket);
+						else if (
+							!(await this.$refs.options.transferFile(
+								action === "Move"
+									? apiHandler.renameObject
+									: apiHandler.copyObject,
+								bucket,
+								obj.key,
+								target + obj.key.slice(row.key.length),
+							))
+						) {
+							skipped++;
+							complete = false;
+							continue;
+						}
+						done++;
+					}
+					if (folder && action === "Move" && complete && target !== row.key)
+						await apiHandler.deleteObject(row.key, bucket);
+				}
+				this.q.notify({
+					message: `${action}: ${done} processed, ${skipped} skipped`,
+				});
+			} catch (error) {
+				this.q.notify({
+					type: "negative",
+					message: `${action} stopped after ${done}: ${error.message}`,
+				});
+			} finally {
+				this.working = false;
+				this.resetAndFetchFiles();
+			}
+		},
 		openRowClick: function (evt, row, index) {
 			evt.preventDefault();
 			this.openObject(row);
 		},
 		openRowDlbClick: function (evt, row, index) {
 			evt.preventDefault();
+			if (evt.ctrlKey || evt.metaKey || evt.shiftKey) {
+				const rows = this.$refs.table.filteredSortedRows;
+				const start = rows.indexOf(this.anchor);
+				const end = rows.indexOf(row);
+				if (evt.shiftKey && start >= 0 && end >= 0)
+					this.selection = rows.slice(
+						Math.min(start, end),
+						Math.max(start, end) + 1,
+					);
+				else {
+					this.selection = this.selection.some((r) => r.key === row.key)
+						? this.selection.filter((r) => r.key !== row.key)
+						: [...this.selection, row];
+					this.anchor = row;
+				}
+				return;
+			}
 			this.$bus.emit("openFileDetails", row);
 		},
 		breadcrumbsClick: function (obj) {
@@ -303,6 +418,8 @@ export default defineComponent({
 			}
 		},
 		resetAndFetchFiles: async function () {
+			this.selection = [];
+			this.anchor = null;
 			this.rows = [];
 			this.cursor = null;
 			this.hasMore = true;
@@ -411,7 +528,7 @@ export default defineComponent({
 }
 
 
-.file-list td:first-of-type, .file-list th:first-of-type {
+.file-list td:nth-of-type(2), .file-list th:nth-of-type(2) {
   overflow-x: hidden;
   white-space: nowrap;
   flex-grow: 1;
