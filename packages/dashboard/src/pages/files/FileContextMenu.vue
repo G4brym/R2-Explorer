@@ -29,12 +29,15 @@
         <q-item-label caption>Link to view in dashboard</q-item-label>
       </q-item-section>
     </q-item>
-    <q-item clickable v-close-popup @click="copyPublicUrl" v-if="prop.row.type === 'file' && bucketPublicUrl">
+    <q-item clickable v-close-popup @click="copyPublicUrl()" v-if="prop.row.type === 'file' && bucketPublicUrl">
       <q-item-section>
         <q-item-label>Copy Public URL</q-item-label>
         <q-item-label caption>Direct link via public domain</q-item-label>
       </q-item-section>
     </q-item>
+    <template v-if="prop.row.type === 'file' && bucketPublicUrl">
+      <q-item v-for="format in ['Markdown','HTML']" :key="format" clickable v-close-popup @click="copyPublicUrl(format)"><q-item-section>Copy as {{format}}</q-item-section></q-item>
+    </template>
     <q-separator />
     <q-item clickable v-close-popup @click="deleteObject">
       <q-item-section>Delete</q-item-section>
@@ -45,6 +48,7 @@
 import DownloadZip from "components/files/DownloadZip.vue";
 import { useQuasar } from "quasar";
 import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+import { publicLink } from "src/publicLink";
 import { useMainStore } from "stores/main-store";
 
 export default {
@@ -134,11 +138,9 @@ export default {
 				});
 			}
 		},
-		copyPublicUrl: async function () {
-			const baseUrl = this.bucketPublicUrl.replace(/\/+$/, "");
-			const url = `${baseUrl}/${this.prop.row.key}`;
-
+		copyPublicUrl: async function (format) {
 			try {
+				const url = publicLink(this.bucketPublicUrl, this.prop.row.key, format);
 				await navigator.clipboard.writeText(url);
 				this.q.notify({
 					message: "Public URL copied to clipboard!",
