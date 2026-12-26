@@ -165,14 +165,16 @@ export const apiHandler = {
 			return mapFile(resp.data, prefix);
 		}
 	},
-	renameObject: (bucket, oldKey, newKey) => {
+	renameObject: (bucket, oldKey, newKey, replace = false) => {
 		return api.post(`/buckets/${bucket}/move`, {
+			...(replace ? { replace } : {}),
 			oldKey: encode(oldKey),
 			newKey: encode(newKey),
 		});
 	},
-	copyObject: (bucket, sourceKey, destinationKey) => {
+	copyObject: (bucket, sourceKey, destinationKey, replace = false) => {
 		return api.post(`/buckets/${bucket}/copy`, {
+			...(replace ? { replace } : {}),
 			sourceKey: encode(sourceKey),
 			destinationKey: encode(destinationKey),
 		});

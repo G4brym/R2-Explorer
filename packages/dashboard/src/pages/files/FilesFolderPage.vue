@@ -2,6 +2,7 @@
   <q-page class="">
     <div class="q-pa-md" ref="pageContainer" @scroll="handleScroll" style="height: 100vh; overflow-y: auto;">
       <div class="flex items-center q-mb-sm">
+        <RecycleBin v-if="mainStore.config?.recycleBin && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="resetAndFetchFiles" />
         <q-breadcrumbs class="col">
           <q-breadcrumbs-el style="cursor: pointer" v-for="obj in breadcrumbs" :key="obj.name" :label="obj.name" @click="breadcrumbsClick(obj)" />
         </q-breadcrumbs>
@@ -117,6 +118,7 @@
 
 <script>
 import FileOptions from "components/files/FileOptions.vue";
+import RecycleBin from "components/files/RecycleBin.vue";
 import ShareFile from "components/files/ShareFile.vue";
 import FilePreview from "components/preview/FilePreview.vue";
 import DragAndDrop from "components/utils/DragAndDrop.vue";
@@ -129,6 +131,7 @@ import { ROOT_FOLDER, apiHandler, decode, encode } from "../../appUtils";
 export default defineComponent({
 	name: "FilesIndexPage",
 	components: {
+		RecycleBin,
 		FileContextMenu,
 		FileOptions,
 		DragAndDrop,

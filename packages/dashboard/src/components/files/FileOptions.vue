@@ -164,7 +164,8 @@ export default defineComponent({
 				for (const [i, innerFile] of folderContents.entries()) {
 					if (innerFile.key && !innerFile.key.endsWith("/")) {
 						const newKey = innerFile.key.replace(sourcePrefix, destPrefix);
-						await apiHandler.copyObject(
+						await this.transferFile(
+							apiHandler.copyObject,
 							this.selectedBucket,
 							innerFile.key,
 							newKey,
@@ -184,7 +185,15 @@ export default defineComponent({
 				});
 			} else {
 				const destKey = this.generateCopyName(row.key, false);
-				await apiHandler.copyObject(this.selectedBucket, row.key, destKey);
+				if (
+					!(await this.transferFile(
+						apiHandler.copyObject,
+						this.selectedBucket,
+						row.key,
+						destKey,
+					))
+				)
+					return;
 				this.q.notify({
 					group: false,
 					icon: "done",
@@ -196,13 +205,57 @@ export default defineComponent({
 
 			this.$bus.emit("fetchFiles");
 		},
+		async transferFile(action, bucket, key, target) {
+			if (key === target) return false;
+			let replace = false;
+			for (;;) {
+				try {
+					await action(bucket, key, target, replace);
+					return true;
+				} catch (error) {
+					if (
+						error.response?.status !== 409 ||
+						error.response?.data !== "Destination already exists"
+					) {
+						this.q.notify({
+							type: "negative",
+							message: `Could not transfer ${key}: ${error.message}`,
+						});
+						return false;
+					}
+					const choice = await new Promise((resolve) =>
+						this.q
+							.dialog({
+								title: "Name conflict",
+								message: `${target} already exists`,
+								options: {
+									type: "radio",
+									model: "skip",
+									items: [
+										{ label: "Skip", value: "skip" },
+										{ label: "Keep both", value: "keep" },
+										{ label: "Replace", value: "replace" },
+									],
+								},
+								cancel: true,
+							})
+							.onOk(resolve)
+							.onDismiss(() => resolve("skip")),
+					);
+					if (choice === "skip") return false;
+					replace = choice === "replace";
+					if (!replace) target = this.generateCopyName(target, false);
+				}
+			}
+		},
 		renameConfirm: async function () {
 			if (this.renameInput.length === 0) {
 				return;
 			}
 
 			this.loading = true;
-			await apiHandler.renameObject(
+			const renamed = await this.transferFile(
+				apiHandler.renameObject,
 				this.selectedBucket,
 				this.row.key,
 				this.row.key.split("/").slice(0, -1).concat(this.renameInput).join("/"),
@@ -210,6 +263,7 @@ export default defineComponent({
 
 			this.$bus.emit("fetchFiles");
 			this.reset();
+			if (!renamed) return;
 			this.q.notify({
 				group: false,
 				icon: "done", // we add an icon

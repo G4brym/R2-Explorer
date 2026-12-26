@@ -4,3 +4,4 @@
 
 Add resumable multipart transfers with retry, progress, pause and cancel. After refreshing the dashboard, reselect the same file to continue uploading.
 Download folders recursively as streaming ZIP archives.
+Move and copy now reject overwrites by default (pass `replace: true` to opt in). Set `recycleBin: true` to restore deleted files.

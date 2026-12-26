@@ -129,3 +129,7 @@ We welcome contributions! Whether it's bug fixes, new features, or documentation
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+### File recovery
+
+Enable `recycleBin: true` to move deleted objects into `.r2-explorer/trash/` and restore them individually from the toolbar. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Configure an R2 lifecycle rule for retention; otherwise these copies incur storage costs indefinitely. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.

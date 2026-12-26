@@ -2,6 +2,7 @@ import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AppContext } from "../../types";
+import { transfer } from "./transfer";
 
 export class MoveObject extends OpenAPIRoute {
 	schema = {
@@ -16,6 +17,7 @@ export class MoveObject extends OpenAPIRoute {
 				content: {
 					"application/json": {
 						schema: z.object({
+							replace: z.boolean().optional(),
 							oldKey: z.string().describe("base64 encoded file key"),
 							newKey: z.string().describe("base64 encoded file key"),
 						}),
@@ -40,21 +42,6 @@ export class MoveObject extends OpenAPIRoute {
 		const oldKey = decodeURIComponent(escape(atob(data.body.oldKey)));
 		const newKey = decodeURIComponent(escape(atob(data.body.newKey)));
 
-		const object = await bucket.get(oldKey);
-
-		if (object === null) {
-			throw new HTTPException(404, {
-				message: `Source object not found: ${oldKey}`,
-			});
-		}
-
-		const resp = await bucket.put(newKey, object.body, {
-			customMetadata: object.customMetadata,
-			httpMetadata: object.httpMetadata,
-		});
-
-		await bucket.delete(oldKey);
-
-		return resp;
+		return transfer(bucket, oldKey, newKey, true, data.body.replace);
 	}
 }

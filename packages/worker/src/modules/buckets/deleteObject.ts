@@ -2,6 +2,7 @@ import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AppContext } from "../../types";
+import { transfer, trashPrefix } from "./transfer";
 
 export class DeleteObject extends OpenAPIRoute {
 	schema = {
@@ -39,7 +40,19 @@ export class DeleteObject extends OpenAPIRoute {
 
 		const key = decodeURIComponent(escape(atob(data.body.key)));
 
-		await bucket.delete(key);
+		if (c.get("config").recycleBin && !key.startsWith(".r2-explorer/")) {
+			try {
+				await transfer(
+					bucket,
+					key,
+					`${trashPrefix}${crypto.randomUUID()}/${key}`,
+					true,
+				);
+			} catch (error) {
+				if (!(error instanceof HTTPException && error.status === 404))
+					throw error;
+			}
+		} else await bucket.delete(key);
 
 		return { success: true };
 	}

@@ -27,6 +27,7 @@ import { CreateUpload } from "./modules/buckets/multipart/createUpload";
 import { PartUpload } from "./modules/buckets/multipart/partUpload";
 import { PutMetadata } from "./modules/buckets/putMetadata";
 import { PutObject } from "./modules/buckets/putObject";
+import { trash } from "./modules/buckets/transfer";
 import { dashboardIndex, dashboardRedirect } from "./modules/dashboard";
 import { receiveEmail } from "./modules/emails/receiveEmail";
 import { SendEmail } from "./modules/emails/sendEmail";
@@ -120,6 +121,8 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 	}
 
 	openapi.get("/api/server/config", GetInfo);
+	app.get("/api/buckets/:bucket/trash", trash);
+	app.post("/api/buckets/:bucket/trash", trash);
 
 	openapi.get("/api/buckets/:bucket", ListObjects);
 	openapi.post("/api/buckets/:bucket/move", MoveObject);
