@@ -13,6 +13,7 @@ export type BucketConfig = {
 export type R2ExplorerConfig = {
 	readonly?: boolean;
 	recycleBin?: boolean;
+	searchIndex?: boolean;
 	cors?: boolean;
 	cfAccessTeamName?: string;
 	dashboardUrl?: string;

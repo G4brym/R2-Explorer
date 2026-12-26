@@ -3,7 +3,7 @@ import { useMainStore } from "stores/main-store";
 
 export const ROOT_FOLDER = "IA=="; // IA== is a space
 
-function mapFile(obj, prefix) {
+export function mapFile(obj, prefix) {
 	const date = new Date(obj.uploaded);
 
 	return {

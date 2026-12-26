@@ -9,3 +9,4 @@ Use checkboxes, Ctrl/Cmd and Shift to select files for batch copy, move, delete 
 Copy encoded HTTPS links as plain URLs, Markdown or HTML.
 Choose Light, Dark or System in the responsive dashboard.
 Switch to grid view for lazy image and video previews (up to 32 MiB), arrow navigation and Enter to open.
+Search recursively with path fragments, extensions, sizes and dates, optionally using a scheduled D1 index.

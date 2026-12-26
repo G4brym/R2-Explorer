@@ -1,3 +1,5 @@
+import { searchFiles } from "./modules/buckets/search";
+export { indexBucket } from "./modules/buckets/search";
 import { cloudflareAccess } from "@hono/cloudflare-access";
 import {
 	type OpenAPIObjectConfigV31,
@@ -121,6 +123,7 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 	}
 
 	openapi.get("/api/server/config", GetInfo);
+	app.get("/api/buckets/:bucket/search/files", searchFiles);
 	app.get("/api/buckets/:bucket/trash", trash);
 	app.post("/api/buckets/:bucket/trash", trash);
 

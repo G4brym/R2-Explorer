@@ -7,11 +7,12 @@
           <q-breadcrumbs-el style="cursor: pointer" v-for="obj in breadcrumbs" :key="obj.name" :label="obj.name" @click="breadcrumbsClick(obj)" />
         </q-breadcrumbs>
         <q-btn flat round :icon="grid?'view_list':'grid_view'" :aria-label="grid?'List view':'Grid view'" @click="toggleGrid" />
+        <q-btn flat round icon="tune" aria-label="Search filters" :color="advanced?'primary':undefined" @click="advanced=!advanced;clearSearch()" />
         <q-input
           dense
           outlined
           v-model="searchQuery"
-          placeholder="Search by prefix..."
+          :placeholder="advanced?'Search anywhere...':'Search by prefix...'"
           clearable
           class="q-mr-sm"
           style="width: 200px"
@@ -34,6 +35,14 @@
         </q-btn>
       </div>
 
+      <div v-if="advanced" class="row q-gutter-sm items-center q-mb-md">
+        <q-input outlined dense v-model="filters.extension" label="Extension" style="width:120px"/>
+        <q-input v-for="(label,key) in {min:'Min bytes',max:'Max bytes'}" :key="key" outlined dense type="number" min="0" v-model="filters[key]" :label="label" style="width:130px"/>
+        <q-input outlined dense stack-label type="date" label="From" v-model="filters.from" />
+        <q-input outlined dense stack-label type="date" label="Until" v-model="filters.until" />
+        <q-checkbox v-model="filters.recursive" label="Subfolders" />
+        <q-btn flat label="Apply filters" color="primary" @click="handleSearch" />
+      </div>
       <drag-and-drop ref="uploader">
 
         <div v-if="selection.length" class="row items-center q-gutter-sm q-mb-sm" role="toolbar" aria-label="Selected items">
@@ -89,7 +98,7 @@
 
           <template v-slot:no-data>
             <div class="full-width q-my-lg" v-if="!loading">
-              <h6 class="flex items-center justify-center"><q-icon name="folder" color="orange" size="lg" />This folder is empty</h6>
+              <h6 class="flex items-center justify-center"><q-icon name="folder" color="orange" size="lg" />{{ advanced ? (hasMore?'No matches on this page':'No matches') : 'This folder is empty' }}</h6>
             </div>
           </template>
 
@@ -123,6 +132,7 @@
           </template>
         </q-table>
 
+        <q-btn v-if="advanced && hasMore && !loading && !loadingMore" label="Search next page" @click="loadMoreFiles" />
         <div v-if="loadingMore" class="q-pa-md text-center">
           <q-spinner color="primary" size="md" />
           <div class="q-mt-sm text-grey">Loading more files...</div>
@@ -143,6 +153,7 @@
 </template>
 
 <script>
+import { api } from "boot/axios";
 import DownloadZip from "components/files/DownloadZip.vue";
 import FileOptions from "components/files/FileOptions.vue";
 import MediaTile from "components/files/MediaTile.vue";
@@ -154,7 +165,13 @@ import FileContextMenu from "pages/files/FileContextMenu.vue";
 import { useQuasar } from "quasar";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
-import { ROOT_FOLDER, apiHandler, decode, encode } from "../../appUtils";
+import {
+	ROOT_FOLDER,
+	apiHandler,
+	decode,
+	encode,
+	mapFile,
+} from "../../appUtils";
 
 export default defineComponent({
 	name: "FilesIndexPage",
@@ -178,6 +195,10 @@ export default defineComponent({
 		rows: [],
 		cursor: null,
 		hasMore: true,
+		advanced: false,
+		generation: 0,
+		filters: { recursive: true },
+		criteria: null,
 		searchQuery: "",
 		columns: [
 			{
@@ -465,6 +486,21 @@ export default defineComponent({
 			}
 		},
 		resetAndFetchFiles: async function () {
+			this.generation++;
+			this.loading = false;
+			this.loadingMore = false;
+			const { from, until, ...filters } = this.filters;
+			this.criteria = this.advanced
+				? {
+						...filters,
+						prefix: this.selectedFolder,
+						q: this.searchQuery || "",
+						after: from ? new Date(`${from}T00:00:00`).getTime() : undefined,
+						before: until
+							? new Date(`${until}T23:59:59.999`).getTime()
+							: undefined,
+					}
+				: null;
 			this.selection = [];
 			this.anchor = null;
 			this.rows = [];
@@ -479,45 +515,51 @@ export default defineComponent({
 			this.searchQuery = "";
 			this.resetAndFetchFiles();
 		},
-		fetchFiles: async function () {
-			if (this.loading || this.loadingMore || !this.hasMore) {
-				return;
+		fetchFiles: async function (more = false) {
+			if (this.loading || this.loadingMore || !this.hasMore) return;
+			const generation = this.generation;
+			const flag = more ? "loadingMore" : "loading";
+			this[flag] = true;
+			try {
+				let result;
+				if (this.criteria) {
+					const { data } = await api.get(
+						`/buckets/${this.selectedBucket}/search/files`,
+						{ params: { ...this.criteria, cursor: this.cursor } },
+					);
+					result = {
+						...data,
+						files: data.objects
+							.map((o) => mapFile(o, this.selectedFolder))
+							.filter(
+								(o) =>
+									this.mainStore.showHiddenFiles || !/(^|\/)\./.test(o.name),
+							),
+					};
+				} else
+					result = await apiHandler.fetchFilePage(
+						this.selectedBucket,
+						this.searchPrefix,
+						"/",
+						this.cursor,
+						this.selectedFolder,
+					);
+				if (generation !== this.generation) return;
+				this.rows = more ? [...this.rows, ...result.files] : result.files;
+				this.cursor = result.cursor;
+				this.hasMore = result.truncated;
+			} catch (error) {
+				if (generation === this.generation)
+					this.q.notify({
+						type: "negative",
+						message: `Could not list files: ${error.message}`,
+					});
+			} finally {
+				if (generation === this.generation) this[flag] = false;
 			}
-
-			this.loading = true;
-
-			const result = await apiHandler.fetchFilePage(
-				this.selectedBucket,
-				this.searchPrefix,
-				"/",
-				this.cursor,
-				this.selectedFolder,
-			);
-
-			this.rows = result.files;
-			this.cursor = result.cursor;
-			this.hasMore = result.truncated;
-			this.loading = false;
 		},
-		loadMoreFiles: async function () {
-			if (this.loadingMore || !this.hasMore || this.loading) {
-				return;
-			}
-
-			this.loadingMore = true;
-
-			const result = await apiHandler.fetchFilePage(
-				this.selectedBucket,
-				this.searchPrefix,
-				"/",
-				this.cursor,
-				this.selectedFolder,
-			);
-
-			this.rows = [...this.rows, ...result.files];
-			this.cursor = result.cursor;
-			this.hasMore = result.truncated;
-			this.loadingMore = false;
+		loadMoreFiles() {
+			return this.fetchFiles(true);
 		},
 		handleScroll: function (event) {
 			const container = this.$refs.pageContainer;

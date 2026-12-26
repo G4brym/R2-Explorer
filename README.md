@@ -133,3 +133,15 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ### File recovery
 
 Enable `recycleBin: true` to move deleted objects into `.r2-explorer/trash/` and restore them individually from the toolbar. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Configure an R2 lifecycle rule for retention; otherwise these copies incur storage costs indefinitely. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
+
+### Advanced search
+
+Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, bind a dedicated D1 database named `EXPLORER_INDEX`, run the first indexing pass, then enable `searchIndex: true`. Schedule one non-overlapping call per bucket per interval in your Worker:
+
+```ts
+import { indexBucket } from 'r2-explorer';
+// Inside scheduled(event, env, ctx):
+await indexBucket(env.EXPLORER_INDEX, env.MY_BUCKET, 'MY_BUCKET');
+```
+
+Each invocation processes up to 500 objects and returns whether more pages remain. The next cycle starts automatically after the last page. Index results may lag; deletes disappear after a full pass. The index stores names, sizes and dates, not object bodies. Internal `.r2-explorer/` objects are excluded.
