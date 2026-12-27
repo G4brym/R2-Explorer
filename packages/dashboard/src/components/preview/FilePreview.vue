@@ -427,19 +427,29 @@ export default {
 			});
 
 			const bucket = this.selectedBucket;
-			const { key } = this.file;
+			const file = this.file;
+			const { key } = file;
 			const content = this.fileDataEdited;
 			try {
-				// Not every listing includes the metadata
-				const { httpMetadata } = await apiHandler.headFile(bucket, key);
+				// Not every listing includes the metadata, and uploading replaces it
+				const { httpMetadata, customMetadata } = await apiHandler.headFile(
+					bucket,
+					key,
+				);
 				const newFile = new Blob([content], {
 					type: httpMetadata?.contentType ?? "",
 				});
-				await apiHandler.uploadObjects(newFile, key, bucket, (progress) => {
-					notif({
-						caption: `${Math.floor((progress.loaded * 100) / newFile.size)}%`,
-					});
-				});
+				await apiHandler.uploadObjects(
+					newFile,
+					key,
+					bucket,
+					(progress) => {
+						notif({
+							caption: `${Math.floor((progress.loaded * 100) / newFile.size)}%`,
+						});
+					},
+					{ httpMetadata, customMetadata },
+				);
 			} catch (error) {
 				notif({
 					type: "negative",
@@ -459,9 +469,17 @@ export default {
 				timeout: 5000, // we will timeout it in 5s
 			});
 
-			this.cancelEdit();
 			this.$bus.emit("fetchFiles");
-			this.openFile(this.file);
+			// Closed, or something else is being edited since
+			if (
+				!this.open ||
+				this.file !== file ||
+				this.selectedBucket !== bucket ||
+				this.fileDataEdited !== content
+			)
+				return;
+			this.cancelEdit();
+			this.openFile(file);
 		},
 	},
 	computed: {

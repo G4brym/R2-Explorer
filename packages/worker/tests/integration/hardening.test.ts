@@ -152,3 +152,23 @@ describe("Recycle bin", () => {
 		expect(left.objects).toHaveLength(0);
 	});
 });
+
+it("uploads keep every metadata field sent as JSON", async () => {
+	const httpMetadata = {
+		contentType: "text/plain",
+		cacheControl: "max-age=60",
+		cacheExpiry: "2030-01-01T00:00:00.000Z",
+	};
+	const response = await createTestApp({ readonly: false }).fetch(
+		new Request(
+			`http://localhost${api}/upload?key=${btoa("m.txt")}&httpMetadata=${encodeURIComponent(btoa(JSON.stringify(httpMetadata)))}`,
+			{ method: "POST", body: "x" },
+		),
+		env,
+		createExecutionContext(),
+	);
+	expect(response.status).toBe(200);
+	await response.text();
+	const saved = await bucket.head("m.txt");
+	expect(JSON.parse(JSON.stringify(saved?.httpMetadata))).toEqual(httpMetadata);
+});

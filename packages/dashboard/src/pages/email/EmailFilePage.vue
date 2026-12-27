@@ -183,10 +183,9 @@ export default defineComponent({
 		 * inline images get a blob: URL (which has the origin of the dashboard).
 		 */
 		renderHtml: async function (html, attachments) {
-			// Outlook wraps its styles in comments, which would be removed
-			const markup = html.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, (style) =>
-				style.replace(/<!--|-->/g, ""),
-			);
+			// Outlook wraps its styles in comments, which would be removed. Must stay
+			// linear, a sender could freeze the page otherwise
+			const markup = html.replace(/(<style[^<>]*>)\s*<!--/gi, "$1");
 			const doc = new DOMParser().parseFromString(
 				DOMPurify.sanitize(markup, {
 					WHOLE_DOCUMENT: true,

@@ -120,3 +120,36 @@ test("editing metadata from search keeps the existing values", async ({
 		await deleteObject(request, key);
 	}
 });
+
+test("editing the content from search keeps the metadata", async ({
+	page,
+	request,
+}) => {
+	const key = "e2e-content-search.txt";
+	await uploadFile(request, key, "before");
+	const url = `/api/buckets/${BUCKET}/${encodeURIComponent(btoa(key))}`;
+	const httpMetadata = {
+		contentType: "text/x-custom",
+		cacheControl: "max-age=60",
+	};
+	try {
+		await request.post(url, {
+			data: { httpMetadata, customMetadata: { owner: "me" } },
+		});
+		await page.goto(`/${BUCKET}/files`);
+		await page.getByLabel("Search filters").click();
+		await page.getByPlaceholder("Search anywhere...").fill("content-search");
+		await page.getByText("Apply filters").click();
+		await page.locator(".file-table").getByText(key).dblclick();
+		await page.getByRole("button", { name: "Edit", exact: true }).click();
+		await page.locator("textarea").fill("after");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("File updated!")).toBeVisible();
+		expect(await (await request.get(url)).text()).toBe("after");
+		const head = await (await request.get(`${url}/head`)).json();
+		expect(head.httpMetadata).toMatchObject(httpMetadata);
+		expect(head.customMetadata).toEqual({ owner: "me" });
+	} finally {
+		await deleteObject(request, key);
+	}
+});

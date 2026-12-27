@@ -114,6 +114,7 @@ export default defineComponent({
 	data: () => ({
 		row: null,
 		createShareModal: false,
+		request: 0,
 		manageSharesModal: false,
 		loading: false,
 		loadingShares: false,
@@ -166,6 +167,7 @@ export default defineComponent({
 		},
 		createShare: async function () {
 			this.loading = true;
+			const request = this.request;
 			try {
 				const options = {};
 				if (this.editing) {
@@ -195,6 +197,9 @@ export default defineComponent({
 					options,
 				);
 
+				// The popup was closed, it may be open for another file by now
+				if (request !== this.request) return;
+
 				if (this.editing) {
 					this.createShareModal = false;
 					await this.loadShares();
@@ -216,7 +221,7 @@ export default defineComponent({
 					caption: error.response?.data?.message || error.message,
 				});
 			} finally {
-				this.loading = false;
+				if (request === this.request) this.loading = false;
 			}
 		},
 		deleteShare: async function (share) {
@@ -258,6 +263,7 @@ export default defineComponent({
 		},
 		formatExpiry: (timestamp) => new Date(timestamp).toLocaleString(),
 		resetCreate: function () {
+			this.request++;
 			this.createShareModal = false;
 			this.loading = false;
 			this.expiresInHours = 0;

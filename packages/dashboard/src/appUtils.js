@@ -231,7 +231,7 @@ export const apiHandler = {
 			},
 		});
 	},
-	uploadObjects: async (file, key, bucket, callback) => {
+	uploadObjects: async (file, key, bucket, callback, metadata = {}) => {
 		return await retryWithBackoff(
 			async () => {
 				return await api.post(`/buckets/${bucket}/upload`, file, {
@@ -240,8 +240,12 @@ export const apiHandler = {
 						httpMetadata: encode(
 							JSON.stringify({
 								contentType: file.type,
+								...metadata.httpMetadata,
 							}),
 						),
+						customMetadata: metadata.customMetadata
+							? encode(JSON.stringify(metadata.customMetadata))
+							: undefined,
 					},
 					headers: {
 						"Content-Type": "multipart/form-data",
