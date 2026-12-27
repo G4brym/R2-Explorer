@@ -9,6 +9,7 @@ import {
 import { type ExecutionContext, Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { readOnlyMiddleware } from "./foundation/middlewares/readonly";
 import { settings } from "./foundation/settings";
@@ -83,12 +84,41 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 		app.use("/api/*", readOnlyMiddleware);
 	}
 
+	const publicRead = config.permissions?.some(
+		(g) => g.public && g.role === "reader",
+	);
+	if (
+		config.permissions &&
+		config.cfAccessTeamName &&
+		(!config.cfAccessAudience || config.basicAuth)
+	)
+		throw new Error(
+			"Use one identity provider and set cfAccessAudience for Access grants",
+		);
 	if (config.cfAccessTeamName) {
-		app.use("/api/*", cloudflareAccess(config.cfAccessTeamName));
+		const verify = cloudflareAccess(config.cfAccessTeamName);
 		app.use("/api/*", async (c, next) => {
-			c.set("authentication_type", "cloudflare-access");
-			c.set("authentication_username", c.get("accessPayload").email);
-			await next();
+			if (
+				publicRead &&
+				!c.req.header("cf-access-jwt-assertion") &&
+				!c.req.header("cookie")?.includes("CF_Authorization=")
+			)
+				return next();
+			return verify(c, async () => {
+				const payload = c.get("accessPayload");
+				if (
+					config.cfAccessAudience &&
+					(!Array.isArray(payload.aud) ||
+						!payload.aud.includes(config.cfAccessAudience) ||
+						!Number.isFinite(payload.exp) ||
+						payload.nbf > Date.now() / 1000 ||
+						!payload.email)
+				)
+					throw new HTTPException(401, { message: "Invalid Access identity" });
+				c.set("authentication_type", "cloudflare-access");
+				c.set("authentication_username", c.get("accessPayload").email);
+				await next();
+			});
 		});
 	}
 
@@ -97,31 +127,42 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 			type: "http",
 			scheme: "basic",
 		});
-		app.use(
-			"/api/*",
-			basicAuth({
-				invalidUserMessage: "Authentication error: Basic Auth required",
-				verifyUser: (username, password, c: AppContext) => {
-					const users = (
-						Array.isArray(c.get("config").basicAuth)
-							? c.get("config").basicAuth
-							: [c.get("config").basicAuth]
-					) as BasicAuthType[];
+		const verify = basicAuth({
+			invalidUserMessage: "Authentication error: Basic Auth required",
+			verifyUser: (username, password, c: AppContext) => {
+				const users = (
+					Array.isArray(c.get("config").basicAuth)
+						? c.get("config").basicAuth
+						: [c.get("config").basicAuth]
+				) as BasicAuthType[];
 
-					for (const user of users) {
-						if (user.username === username && user.password === password) {
-							c.set("authentication_type", "basic-auth");
-							c.set("authentication_username", username);
-							return true;
-						}
+				for (const user of users) {
+					if (user.username === username && user.password === password) {
+						c.set("authentication_type", "basic-auth");
+						c.set("authentication_username", username);
+						return true;
 					}
+				}
 
-					return false;
-				},
-			}),
+				return false;
+			},
+		});
+		app.use("/api/*", (c, next) =>
+			publicRead && !c.req.header("Authorization") ? next() : verify(c, next),
 		);
 	}
 
+	if (config.permissions) {
+		app.use("/api/*", async (c, next) => {
+			if (
+				!["GET", "HEAD"].includes(c.req.method) &&
+				!c.get("authentication_username")
+			)
+				return c.text("Authentication required", 401);
+			await next();
+			c.header("Cache-Control", "private, no-store");
+		});
+	}
 	openapi.get("/api/server/config", GetInfo);
 	app.get("/api/buckets/:bucket/search/files", searchFiles);
 	app.get("/api/buckets/:bucket/trash", trash);

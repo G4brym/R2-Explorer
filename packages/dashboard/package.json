@@ -17,6 +17,7 @@
 		"@quasar/cli": "^2.5.0",
 		"@quasar/extras": "^1.18.0",
 		"axios": "^1.20.0",
+		"dompurify": "^3.5.2",
 		"fflate": "^0.8.3",
 		"html-to-text": "^9.0.5",
 		"pdfjs-dist": "2.5.207",

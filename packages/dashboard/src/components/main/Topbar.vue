@@ -11,6 +11,7 @@
   <div v-if="mainStore.buckets.length > 1">
     <bucket-picker/>
   </div>
+  <q-btn v-if="mainStore.canSignIn" flat label="Sign in" :to="{name:'login'}" />
   <q-btn round flat aria-label="Appearance" :icon="theme==='auto'?'brightness_auto':theme+'_mode'">
     <q-menu><q-list style="min-width:160px">
       <q-item v-for="(label,value) in {auto:'System',light:'Light',dark:'Dark'}" :key="value" clickable v-close-popup :active="theme===value" @click="choose(value)">

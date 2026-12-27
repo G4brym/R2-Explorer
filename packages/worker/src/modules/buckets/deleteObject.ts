@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { transfer, trashPrefix } from "./transfer";
 
@@ -40,6 +41,7 @@ export class DeleteObject extends OpenAPIRoute {
 
 		const key = decodeURIComponent(escape(atob(data.body.key)));
 
+		requireKey(c, bucketName, key);
 		if (c.get("config").recycleBin && !key.startsWith(".r2-explorer/")) {
 			try {
 				await transfer(

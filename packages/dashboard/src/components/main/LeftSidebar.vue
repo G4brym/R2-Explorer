@@ -1,7 +1,7 @@
 <template>
   <div class="q-pa-md" style="height: 100%">
     <div class="flex column" style="height: 100%">
-      <q-btn v-if="mainStore.apiReadonly" color="red" stack class="q-mb-lg" label="Read only" />
+      <q-btn v-if="!mainStore.canWrite(selectedBucket,folder)" color="red" stack class="q-mb-lg" label="Read only" />
       <q-btn v-else color="green" icon="add" stack class="q-mb-lg" label="New">
         <q-menu>
           <q-list>
@@ -90,6 +90,7 @@
 <script>
 import CreateFile from "components/files/CreateFile.vue";
 import CreateFolder from "components/files/CreateFolder.vue";
+import { ROOT_FOLDER, decode } from "src/appUtils";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
@@ -134,6 +135,10 @@ export default defineComponent({
 		},
 	},
 	computed: {
+		folder() {
+			const path = this.$route.params.folder;
+			return path && path !== ROOT_FOLDER ? decode(path) : "";
+		},
 		selectedBucket: function () {
 			return this.$route.params.bucket;
 		},

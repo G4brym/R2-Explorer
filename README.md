@@ -149,3 +149,22 @@ Each invocation processes up to 500 objects and returns whether more pages remai
 ### Sharing files and folders
 
 Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private: share metadata lives in `.r2-explorer/`.
+
+### Bucket and prefix permissions
+
+`permissions` is optional and deny-by-default when present. Grants add up; use a trailing slash for folders. Public grants only allow reading. Keep R2 private, since public bucket URLs bypass Worker rules.
+
+```ts
+R2Explorer({
+  readonly: false,
+  basicAuth: [{ username: 'owner', password: env.ADMIN_PASSWORD },
+              { username: 'staff', password: env.STAFF_PASSWORD }],
+  permissions: [
+    { bucket: 'MY_BUCKET', role: 'reader', public: true, prefix: 'catalog/' },
+    { bucket: 'MY_BUCKET', role: 'editor', user: 'staff', prefix: 'catalog/' },
+    { bucket: 'MY_BUCKET', role: 'admin', user: 'owner' },
+  ],
+})
+```
+
+Readers can list and download, editors can modify objects. Only full-bucket admins manage shares, email, the recycle bin and `.r2-explorer/`. Scoped users search R2 directly. `readonly` still overrides writes. Public share links remain independent of grants; revoke old links separately. To use Cloudflare Access instead of Basic Auth, configure `cfAccessTeamName` and `cfAccessAudience` (application AUD), and use verified email addresses as `user`. Access policy at the edge may still require login even for public reads. Never put secrets in source control.

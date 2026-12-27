@@ -5,6 +5,7 @@ export const useMainStore = defineStore("main", {
 	state: () => ({
 		// Config
 		apiReadonly: true,
+		canSignIn: false,
 		auth: {},
 		config: {},
 		version: "",
@@ -14,6 +15,17 @@ export const useMainStore = defineStore("main", {
 		buckets: [],
 	}),
 	getters: {
+		isAdmin: (state) => (bucket) =>
+			state.buckets.find((b) => b.name === bucket)?.admin !== false,
+		canWrite:
+			(state) =>
+			(bucket, key = "") => {
+				if (state.apiReadonly) return false;
+				const rules = state.buckets.find((b) => b.name === bucket);
+				if (!rules?.writePrefixes) return true;
+				if (!rules.admin && key.startsWith(".r2-explorer/")) return false;
+				return rules.writePrefixes.some((prefix) => key.startsWith(prefix));
+			},
 		serverUrl() {
 			if (process.env.NODE_ENV === "development") {
 				return process.env.VUE_APP_SERVER_URL || "http://localhost:8787";
@@ -31,6 +43,7 @@ export const useMainStore = defineStore("main", {
 				});
 
 				this.apiReadonly = response.data.config.readonly;
+				this.canSignIn = response.data.canSignIn === true;
 				this.config = response.data.config;
 				this.auth = response.data.auth;
 				this.version = response.data.version;

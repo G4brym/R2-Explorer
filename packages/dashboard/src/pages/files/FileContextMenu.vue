@@ -7,17 +7,17 @@
     <q-item clickable v-close-popup @click="downloadObject" v-if="prop.row.type === 'file'">
       <q-item-section>Download</q-item-section>
     </q-item>
-    <q-item clickable v-close-popup @click="renameObject" v-if="prop.row.type === 'file'">
+    <q-item clickable v-close-popup @click="renameObject" v-if="writable && prop.row.type === 'file'">
       <q-item-section>Rename</q-item-section>
     </q-item>
-    <q-item clickable v-close-popup @click="duplicateObject">
+    <q-item clickable v-close-popup v-if="writable" @click="duplicateObject">
       <q-item-section>Duplicate</q-item-section>
     </q-item>
-    <q-item clickable v-close-popup @click="updateMetadataObject" v-if="prop.row.type === 'file'">
+    <q-item clickable v-close-popup @click="updateMetadataObject" v-if="writable && prop.row.type === 'file'">
       <q-item-section>Update Metadata</q-item-section>
     </q-item>
     <q-separator />
-    <q-item clickable v-close-popup @click="createShareLink" v-if="!prop.row.key.startsWith('.r2-explorer/')">
+    <q-item clickable v-close-popup @click="createShareLink" v-if="writable && mainStore.isAdmin(selectedBucket) && !prop.row.key.startsWith('.r2-explorer/')">
       <q-item-section>
         <q-item-label>Create Share Link</q-item-label>
         <q-item-label caption>Public link with optional password</q-item-label>
@@ -39,7 +39,7 @@
       <q-item v-for="format in ['Markdown','HTML']" :key="format" clickable v-close-popup @click="copyPublicUrl(format)"><q-item-section>Copy as {{format}}</q-item-section></q-item>
     </template>
     <q-separator />
-    <q-item clickable v-close-popup @click="deleteObject">
+    <q-item clickable v-close-popup v-if="writable" @click="deleteObject">
       <q-item-section>Delete</q-item-section>
     </q-item>
   </q-list>
@@ -58,6 +58,9 @@ export default {
 		prop: {},
 	},
 	computed: {
+		writable() {
+			return this.mainStore.canWrite(this.selectedBucket, this.prop.row.key);
+		},
 		selectedBucket: function () {
 			return this.$route.params.bucket;
 		},

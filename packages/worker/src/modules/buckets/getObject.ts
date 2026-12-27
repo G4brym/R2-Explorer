@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class GetObject extends OpenAPIRoute {
@@ -47,6 +48,7 @@ export class GetObject extends OpenAPIRoute {
 			}
 		}
 
+		requireKey(c, bucketName, filePath, false);
 		const object = await bucket.get(filePath);
 
 		if (object === null) {

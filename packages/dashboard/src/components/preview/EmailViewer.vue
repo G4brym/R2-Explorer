@@ -25,7 +25,7 @@
 
     <template v-if="emailData.html">
       <br/>
-      <div class="overflow-auto" v-html="emailData.htmlAsText.replaceAll('\n', '<br>')"></div>
+      <div class="overflow-auto" style="white-space:pre-wrap" v-text="emailData.htmlAsText"></div>
       <hr/>
     </template>
 
@@ -33,7 +33,7 @@
       <details :open="emailData.html ? undefined : 'open'">
         <summary>Text</summary>
         <br/>
-        <div class="overflow-auto" v-html="emailData.text.replaceAll('\n', '<br>')"></div>
+        <div class="overflow-auto" style="white-space:pre-wrap" v-text="emailData.text"></div>
       </details>
       <hr/>
     </template>

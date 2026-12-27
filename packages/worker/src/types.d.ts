@@ -10,7 +10,16 @@ export type BucketConfig = {
 	publicUrl?: string;
 };
 
+export type Grant = {
+	bucket: string;
+	prefix?: string;
+	role: "reader" | "editor" | "admin";
+	user?: string;
+	public?: boolean;
+};
 export type R2ExplorerConfig = {
+	permissions?: Grant[];
+	cfAccessAudience?: string;
 	readonly?: boolean;
 	recycleBin?: boolean;
 	searchIndex?: boolean;
@@ -23,7 +32,7 @@ export type R2ExplorerConfig = {
 		  }
 		| false;
 	showHiddenFiles?: boolean;
-	basicAuth?: BasicAuth | BasicAuth[];
+	basicAuth?: BasicAuthType | BasicAuthType[];
 	buckets?: Record<string, BucketConfig>;
 };
 

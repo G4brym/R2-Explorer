@@ -65,7 +65,10 @@ export default {
 			this.$refs.foldersUploader.click();
 		},
 		dragover(event) {
-			if (this.mainStore.apiReadonly || this.isHover === true) {
+			if (
+				!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder) ||
+				this.isHover === true
+			) {
 				return;
 			}
 
@@ -117,6 +120,8 @@ export default {
 			this.uploadFiles(folders);
 		},
 		async uploadFiles(folders) {
+			if (!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder))
+				return;
 			// Captured now, as the user can navigate while folders are created
 			const bucket = this.selectedBucket;
 			const parentFolder = this.selectedFolder;

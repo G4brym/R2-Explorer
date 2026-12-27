@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { transfer } from "./transfer";
 
@@ -42,6 +43,8 @@ export class MoveObject extends OpenAPIRoute {
 		const oldKey = decodeURIComponent(escape(atob(data.body.oldKey)));
 		const newKey = decodeURIComponent(escape(atob(data.body.newKey)));
 
+		requireKey(c, bucketName, oldKey);
+		requireKey(c, bucketName, newKey);
 		return transfer(bucket, oldKey, newKey, true, data.body.replace);
 	}
 }

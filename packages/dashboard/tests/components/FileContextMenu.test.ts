@@ -35,6 +35,8 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
 		const text = wrapper.text();
 		expect(text).toContain("Open");
 		expect(text).toContain("Download");
@@ -50,6 +52,8 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
 		const text = wrapper.text();
 		expect(text).toContain("Open");
 		expect(text).toContain("Delete");
@@ -107,8 +111,10 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
-		const items = wrapper.findAllComponents({ name: "QItem" });
-		const deleteItem = items.find((i) => i.text().includes("Delete"));
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
+		const writableItems = wrapper.findAllComponents({ name: "QItem" });
+		const deleteItem = writableItems.find((i) => i.text().includes("Delete"));
 		await deleteItem!.trigger("click");
 
 		expect(wrapper.emitted("deleteObject")).toBeTruthy();

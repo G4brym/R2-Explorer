@@ -1,3 +1,4 @@
+import { admin, allowed, canBrowse } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 // One page per scheduled invocation. Keep the previous index searchable during refresh.
@@ -65,6 +66,7 @@ export async function searchFiles(c: AppContext) {
 		after,
 		before,
 	} = c.req.query();
+	if (!canBrowse(c, name, prefix)) return c.text("Permission denied", 403);
 	const term = q.toLowerCase();
 	const suffix = extension
 		? `.${extension.replace(/^\./, "").toLowerCase()}`
@@ -75,7 +77,7 @@ export async function searchFiles(c: AppContext) {
 	const until = Number(before || Number.MAX_SAFE_INTEGER);
 	if (![lo, hi, from, until].every(Number.isFinite) || lo > hi || from > until)
 		return c.text("Invalid filters", 400);
-	if (c.get("config").searchIndex) {
+	if (c.get("config").searchIndex && admin(c, name)) {
 		const db = c.env.EXPLORER_INDEX as unknown as D1Database;
 		const { results } = await db
 			.prepare(
@@ -113,6 +115,7 @@ export async function searchFiles(c: AppContext) {
 		const key = o.key.toLowerCase();
 		const time = o.uploaded.getTime();
 		return (
+			allowed(c, name, o.key) &&
 			!o.key.startsWith(".r2-explorer/") &&
 			!key.endsWith("/") &&
 			key.includes(term) &&

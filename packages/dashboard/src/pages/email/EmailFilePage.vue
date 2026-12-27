@@ -51,7 +51,7 @@
                   sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
                   csp="script-src 'none'"
           />
-          <div v-else v-html="file.text.replaceAll('\n', '<br>')"></div>
+          <div v-else style="white-space:pre-wrap" v-text="file.text"></div>
         </div>
       </q-card-actions>
 

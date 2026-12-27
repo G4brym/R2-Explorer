@@ -1,5 +1,6 @@
 import { OpenAPIRoute } from "chanfana";
 import { z } from "zod";
+import { requireKey } from "../../../foundation/permissions";
 import type { AppContext } from "../../../types";
 
 export class AbortUpload extends OpenAPIRoute {
@@ -41,6 +42,7 @@ export class AbortUpload extends OpenAPIRoute {
 		}
 
 		const key = decodeURIComponent(escape(atob(data.body.key)));
+		requireKey(c, data.params.bucket, key);
 
 		try {
 			await bucket.resumeMultipartUpload(key, data.body.uploadId).abort();

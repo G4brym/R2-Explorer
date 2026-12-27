@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class PutObject extends OpenAPIRoute {
@@ -78,6 +79,7 @@ export class PutObject extends OpenAPIRoute {
 			}
 		}
 
+		requireKey(c, bucketName, key);
 		return await bucket.put(key, c.req.raw.body, {
 			customMetadata: customMetadata,
 			httpMetadata: httpMetadata,

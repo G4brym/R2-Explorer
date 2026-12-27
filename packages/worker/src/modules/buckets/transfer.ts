@@ -1,4 +1,5 @@
 import { HTTPException } from "hono/http-exception";
+import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export const trashPrefix = ".r2-explorer/trash/";
@@ -36,6 +37,7 @@ export async function transfer(
 }
 
 export async function trash(c: AppContext) {
+	requireAdmin(c, c.req.param("bucket") ?? "");
 	if (!c.get("config").recycleBin) return c.notFound();
 	const bucket = c.env[c.req.param("bucket") ?? ""];
 	if (!bucket?.list) return c.notFound();

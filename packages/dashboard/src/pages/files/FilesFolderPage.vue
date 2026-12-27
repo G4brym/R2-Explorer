@@ -2,7 +2,7 @@
   <q-page class="">
     <div class="q-pa-md" ref="pageContainer" @scroll="handleScroll" style="height: 100vh; overflow-y: auto;">
       <div class="flex items-center q-mb-sm">
-        <RecycleBin v-if="mainStore.config?.recycleBin && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="resetAndFetchFiles" />
+        <RecycleBin v-if="mainStore.config?.recycleBin && mainStore.isAdmin(selectedBucket) && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="resetAndFetchFiles" />
         <q-breadcrumbs class="col">
           <q-breadcrumbs-el style="cursor: pointer" v-for="obj in breadcrumbs" :key="obj.name" :label="obj.name" @click="breadcrumbsClick(obj)" />
         </q-breadcrumbs>
@@ -28,7 +28,7 @@
           dense
           icon="link"
           color="primary"
-          label="Manage Shares"
+          v-if="mainStore.isAdmin(selectedBucket)" label="Manage Shares"
           @click="$refs.shareFile.openManageShares()"
         >
           <q-tooltip>View and manage all share links</q-tooltip>
@@ -48,7 +48,7 @@
         <div v-if="selection.length" class="row items-center q-gutter-sm q-mb-sm" role="toolbar" aria-label="Selected items">
           <strong>{{selection.length}} selected</strong>
           <DownloadZip :bucket="selectedBucket" :rows="selection" />
-          <template v-if="!mainStore.apiReadonly">
+          <template v-if="selection.every(row=>mainStore.canWrite(selectedBucket,row.key))">
             <q-btn v-for="action in ['Copy','Move','Delete']" :key="action" flat dense :color="action==='Delete'?'negative':'primary'" :label="action" :disable="working" @click="batch(action)" />
           </template>
           <q-btn flat dense label="Clear selection" @click="selection=[]" />
@@ -132,7 +132,7 @@
           </template>
         </q-table>
 
-        <q-btn v-if="advanced && hasMore && !loading && !loadingMore" label="Search next page" @click="loadMoreFiles" />
+        <q-btn v-if="hasMore && !loading && !loadingMore" label="Load next page" @click="loadMoreFiles" />
         <div v-if="loadingMore" class="q-pa-md text-center">
           <q-spinner color="primary" size="md" />
           <div class="q-mt-sm text-grey">Loading more files...</div>

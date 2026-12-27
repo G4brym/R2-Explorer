@@ -15,7 +15,7 @@
           <q-btn icon="save" label="Save" size="md" class="q-ml-md" color="green" dense @click="saveEdit" />
         </template>
         <template v-else>
-          <q-btn icon="edit" label="edit" size="md" class="q-ml-md" color="orange" dense @click="enableEdit" />
+          <q-btn v-if="mainStore.canWrite($route.params.bucket,file?.key)" icon="edit" label="edit" size="md" class="q-ml-md" color="orange" dense @click="enableEdit" />
         </template>
 
         <q-space />
@@ -83,23 +83,23 @@
           </template>
 
           <template v-else-if="type === 'text'">
-            <div v-html="fileData.replaceAll('\n', '<br>')"></div>
+            <div style="white-space:pre-wrap" v-text="fileData"></div>
           </template>
 
           <template v-else-if="type === 'json'">
-            <pre v-html="JSON.stringify(fileData, null, 2)"></pre>
+            <pre v-text="JSON.stringify(fileData, null, 2)"></pre>
           </template>
 
           <template v-else-if="type === 'html'">
-            <pre v-html="fileData"></pre>
+            <pre v-html="safeMarkup(fileData)"></pre>
           </template>
 
           <template v-else-if="type === 'markdown'">
-            <div class="markdown" v-html="markdownParser(fileData)"></div>
+            <div class="markdown" v-html="safeMarkup(markdownParser(fileData))"></div>
           </template>
 
           <template v-else-if="type === 'csv'">
-            <div class="markdown" v-html="csvParser(fileData)"></div>
+            <div class="markdown" v-html="safeMarkup(csvParser(fileData))"></div>
           </template>
 
           <template v-else-if="type === 'logs'">
@@ -118,7 +118,7 @@
                 </q-card-section>
               </q-card>
               <div class="file-edit">
-                <div v-html="fileData.replaceAll('\n', '<br>')"></div>
+                <div style="white-space:pre-wrap" v-text="fileData"></div>
               </div>
             </div>
           </template>
@@ -132,6 +132,7 @@
 import EmailViewer from "components/preview/EmailViewer.vue";
 import PdfViewer from "components/preview/PdfViewer.vue";
 import LogGz from "components/preview/logGz.vue";
+import DOMPurify from "dompurify";
 import { useQuasar } from "quasar";
 import {
 	ROOT_FOLDER,
@@ -140,6 +141,7 @@ import {
 	decode,
 } from "src/appUtils";
 import { parseMarkdown } from "src/parsers/markdown";
+import { useMainStore } from "stores/main-store";
 
 export default {
 	components: {
@@ -441,6 +443,40 @@ export default {
 	},
 	setup() {
 		return {
+			safeMarkup: (markup) =>
+				DOMPurify.sanitize(markup, {
+					ALLOWED_TAGS: [
+						"table",
+						"tr",
+						"td",
+						"th",
+						"thead",
+						"tbody",
+						"br",
+						"p",
+						"pre",
+						"h1",
+						"h2",
+						"h3",
+						"h4",
+						"h5",
+						"h6",
+						"b",
+						"i",
+						"strong",
+						"em",
+						"del",
+						"blockquote",
+						"ul",
+						"ol",
+						"li",
+						"hr",
+						"code",
+						"a",
+					],
+					ALLOWED_ATTR: ["href"],
+				}),
+			mainStore: useMainStore(),
 			q: useQuasar(),
 		};
 	},

@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { transfer } from "./transfer";
 
@@ -46,6 +47,8 @@ export class CopyObject extends OpenAPIRoute {
 			escape(atob(data.body.destinationKey)),
 		);
 
+		requireKey(c, bucketName, sourceKey, false);
+		requireKey(c, bucketName, destinationKey);
 		return transfer(
 			bucket,
 			sourceKey,
