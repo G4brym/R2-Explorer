@@ -158,10 +158,11 @@ test.describe("Email", () => {
 			subject: "With files",
 			fromName: "Alice",
 			fromAddress: "alice@example.com",
-			html: '<p>Inline</p><img src="cid:logo">',
+			html: '<p>Inline</p><img src="cid:logo"><a href="cid:page">Open</a><a href="javascript:alert(1)">Run</a><script>parent.hacked=1</script>',
 			attachments: [
 				{ filename: "logo.png", mimeType: "image/png", contentId: "<logo>" },
 				{ filename: "Relatório?.txt", mimeType: "text/plain" },
+				{ filename: "page.html", mimeType: "text/html", contentId: "<page>" },
 			],
 		});
 		await uploadFile(request, `${folder}/logo.png`, png);
@@ -174,9 +175,15 @@ test.describe("Email", () => {
 				.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
 				.toBe(1);
 			const buttons = page.getByRole("button", { name: /^Download / });
-			await expect(buttons).toHaveCount(1);
+			await expect(buttons).toHaveCount(2);
+			// Attachments must never open as a page with the dashboard's origin
+			const markup = await page.locator("iframe").getAttribute("srcdoc");
+			expect(markup).not.toMatch(/href="(blob|javascript):|<script/);
+			expect(markup?.match(/blob:/g)).toHaveLength(1);
 			const download = page.waitForEvent("download");
-			await buttons.click();
+			await page
+				.getByRole("button", { name: "Download Relatório?.txt" })
+				.click();
 			const stream = await (await download).createReadStream();
 			const chunks: Buffer[] = [];
 			for await (const chunk of stream) chunks.push(chunk as Buffer);

@@ -13,9 +13,9 @@ describe("encode / decode", () => {
 		expect(decode(encode(key))).toBe(key);
 	});
 
-	it("strips leading slash before encoding", () => {
+	it("keeps a leading slash, it is part of the key", () => {
 		const result = decode(encode("/leading-slash.txt"));
-		expect(result).toBe("leading-slash.txt");
+		expect(result).toBe("/leading-slash.txt");
 	});
 
 	it("does not strip slash from bare /", () => {

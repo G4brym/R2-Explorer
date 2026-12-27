@@ -7,6 +7,8 @@ const FOLDER = "e2e-zip-folder";
 const FILES: Record<string, string> = {
 	[`${FOLDER}/root.txt`]: "root file",
 	[`${FOLDER}/nested/deep/olá.txt`]: "conteúdo aninhado",
+	// Its base64 key contains a "/"
+	[`${FOLDER}/João.pdf`]: "not the dashboard",
 	[`${FOLDER}/nested/large.txt`]: "0123456789".repeat(50_000),
 };
 
@@ -112,7 +114,7 @@ test.describe("Download ZIP", () => {
 		page,
 	}) => {
 		await disablePicker(page);
-		const failing = btoa(`${FOLDER}/root.txt`);
+		const failing = encodeURIComponent(btoa(`${FOLDER}/root.txt`));
 		await page.route(
 			(url) => url.pathname.endsWith(`/${failing}`),
 			(route) => route.fulfill({ status: 404, body: "{}" }),

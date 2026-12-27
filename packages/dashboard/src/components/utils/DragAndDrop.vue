@@ -142,7 +142,7 @@ export default {
 					targetFolder += "/";
 				}
 
-				if (targetFolder === "/" || targetFolder === ROOT_FOLDER) {
+				if (targetFolder === ROOT_FOLDER) {
 					targetFolder = "";
 				}
 
@@ -171,15 +171,9 @@ export default {
 
 			// Root files are handled outside
 			if (item.isFile && depth > 0) {
-				const filePromise = new Promise((resolve, reject) => {
-					item.file((file) => {
-						folders[path].push(file);
-
-						resolve();
-					});
-				});
-
-				await filePromise;
+				folders[path].push(
+					await new Promise((resolve, reject) => item.file(resolve, reject)),
+				);
 			} else if (item.isDirectory) {
 				const newPath = path ? `${path}/${item.name}` : item.name;
 				if (folders[newPath] === undefined) {
@@ -189,21 +183,17 @@ export default {
 				// Get folder contents
 				const dirReader = item.createReader();
 
-				const promise = new Promise((resolve, reject) => {
-					dirReader.readEntries(async (entries) => {
-						for (let i = 0; i < entries.length; i++) {
-							await this.traverseFileTree(
-								entries[i],
-								newPath,
-								folders,
-								depth + 1,
-							);
-						}
-						resolve();
-					});
-				});
-
-				await promise;
+				// Browsers return the entries in batches (100 in Chromium), an empty
+				// one means the end
+				for (;;) {
+					const entries = await new Promise((resolve, reject) =>
+						dirReader.readEntries(resolve, reject),
+					);
+					if (entries.length === 0) break;
+					for (const entry of entries) {
+						await this.traverseFileTree(entry, newPath, folders, depth + 1);
+					}
+				}
 			}
 		},
 		async drop(event) {
@@ -211,37 +201,33 @@ export default {
 				return;
 			}
 
-			// files uploaded on root
-			const rootFiles = event.dataTransfer.files;
+			this.isHover = false;
 
-			// folders and files
-			const items = await event.dataTransfer.items;
+			// The browser empties dataTransfer after the first await
+			const rootFiles = [...event.dataTransfer.files];
+			const entries = [...event.dataTransfer.items]
+				.map((item) => item.webkitGetAsEntry())
+				.filter(Boolean);
 			const folders = {};
 
-			for (const item of items) {
-				// webkitGetAsEntry is where the magic happens
-				const entry = item.webkitGetAsEntry();
-				if (entry) {
+			try {
+				for (const entry of entries) {
 					await this.traverseFileTree(entry, "", folders, 0);
 				}
+			} catch (e) {
+				this.q.notify({
+					type: "negative",
+					message: `Unable to read the dropped files: ${e.message}`,
+				});
+				return;
 			}
 
 			// Root files also include the root folders
-			const cleanedRootFiles = [];
-			for (const rootFile of rootFiles) {
-				if (folders[rootFile.name] === undefined) {
-					cleanedRootFiles.push(rootFile);
-				}
-			}
-
-			folders[""] = cleanedRootFiles;
-
-			// console.log(cleanedRootFiles)
-			// console.log(folders)
+			folders[""] = rootFiles.filter(
+				(file) => folders[file.name] === undefined,
+			);
 
 			this.uploadFiles(folders);
-
-			this.isHover = false;
 		},
 	},
 	mounted() {

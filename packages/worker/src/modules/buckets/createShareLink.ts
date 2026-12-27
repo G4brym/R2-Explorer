@@ -27,7 +27,12 @@ export class CreateShareLink extends OpenAPIRoute {
 								.optional()
 								.describe("Expiration time in seconds"),
 							password: z.string().optional().describe("Optional password"),
-							maxDownloads: z.number().optional().describe("Maximum downloads"),
+							maxDownloads: z
+								.number()
+								.optional()
+								.describe(
+									"Maximum downloads, 0 for unlimited. Unchanged when omitted while editing",
+								),
 						}),
 					},
 				},
@@ -111,7 +116,7 @@ export class CreateShareLink extends OpenAPIRoute {
 			key: key,
 			expiresAt: expiresAt,
 			passwordHash: passwordHash,
-			maxDownloads: data.body.maxDownloads,
+			maxDownloads: data.body.maxDownloads ?? previous?.maxDownloads,
 			currentDownloads: previous?.currentDownloads ?? 0,
 			createdBy:
 				previous?.createdBy ??

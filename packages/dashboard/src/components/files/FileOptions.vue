@@ -6,7 +6,7 @@
         <span v-if="row.type === 'folder'" class="ml-2">Are you sure you want to delete the folder <code>{{row.name}}</code>, and
           <code v-if="deleteFolderInnerFilesCount !== null">{{deleteFolderInnerFilesCount}}</code>
           <code v-else><div class="skeleton"/></code>
-          files inside?</span>
+          files inside, including hidden ones?</span>
         <span v-else class="ml-2">Are you sure you want to delete the file <code>{{row.name}}</code>?</span>
       </section>
 
@@ -82,6 +82,7 @@ export default defineComponent({
 		row: null,
 		deleteFolderContents: [],
 		deleteModal: false,
+		deleteRequest: 0,
 		renameModal: false,
 		updateMetadataModal: false,
 		deleteFolderInnerFilesCount: null,
@@ -93,15 +94,25 @@ export default defineComponent({
 	}),
 	methods: {
 		deleteObject: async function (row) {
+			this.reset();
+			const request = this.deleteRequest;
+			const bucket = this.selectedBucket;
 			this.deleteModal = true;
 			this.row = row;
-			if (row.type === "folder") {
-				this.deleteFolderContents = await apiHandler.fetchFile(
-					this.selectedBucket,
-					row.key,
-					"",
-				);
-				this.deleteFolderInnerFilesCount = this.deleteFolderContents.length;
+			if (row.type !== "folder") return;
+			try {
+				const contents = await apiHandler.listFolder(bucket, row.key);
+				// Closed or opened for something else in the meantime
+				if (request !== this.deleteRequest) return;
+				this.deleteFolderContents = contents;
+				this.deleteFolderInnerFilesCount = contents.length;
+			} catch (error) {
+				if (request !== this.deleteRequest) return;
+				this.reset();
+				this.q.notify({
+					type: "negative",
+					message: `Could not list ${row.name}: ${error.message}`,
+				});
 			}
 		},
 		renameObject: async function (row) {
@@ -141,13 +152,9 @@ export default defineComponent({
 			return `${key} (copy)`;
 		},
 		duplicateObject: async function (row) {
+			// The user can navigate to another bucket while this runs
+			const bucket = this.selectedBucket;
 			if (row.type === "folder") {
-				const folderContents = await apiHandler.fetchFile(
-					this.selectedBucket,
-					row.key,
-					"",
-				);
-
 				const sourcePrefix = row.key;
 				const destPrefix = this.generateCopyName(sourcePrefix, true);
 
@@ -159,27 +166,38 @@ export default defineComponent({
 					timeout: 0,
 				});
 
-				await apiHandler.createFolder(destPrefix, this.selectedBucket);
-
-				for (const [i, innerFile] of folderContents.entries()) {
-					if (innerFile.key && !innerFile.key.endsWith("/")) {
-						const newKey = innerFile.key.replace(sourcePrefix, destPrefix);
-						await this.transferFile(
+				let skipped = 0;
+				try {
+					const contents = await apiHandler.listFolder(bucket, sourcePrefix);
+					await apiHandler.createFolder(destPrefix, bucket);
+					for (const [i, { key }] of contents.entries()) {
+						const copied = await this.transferFile(
 							apiHandler.copyObject,
-							this.selectedBucket,
-							innerFile.key,
-							newKey,
+							bucket,
+							key,
+							destPrefix + key.slice(sourcePrefix.length),
 						);
+						if (!copied) skipped++;
+						notif({
+							caption: `${Math.floor((i * 100) / contents.length)}%`,
+						});
 					}
+				} catch (error) {
 					notif({
-						caption: `${Number.parseInt((i * 100) / folderContents.length)}%`,
+						type: "negative",
+						spinner: false,
+						caption: "",
+						message: `Could not duplicate the folder: ${error.message}`,
+						timeout: 5000,
 					});
+					this.$bus.emit("fetchFiles");
+					return;
 				}
 
 				notif({
 					icon: "done",
 					spinner: false,
-					caption: "100%",
+					caption: skipped ? `${skipped} files skipped` : "100%",
 					message: "Folder duplicated!",
 					timeout: 2500,
 				});
@@ -188,7 +206,7 @@ export default defineComponent({
 				if (
 					!(await this.transferFile(
 						apiHandler.copyObject,
-						this.selectedBucket,
+						bucket,
 						row.key,
 						destKey,
 					))
@@ -249,7 +267,7 @@ export default defineComponent({
 			}
 		},
 		renameConfirm: async function () {
-			if (this.renameInput.length === 0) {
+			if (this.renameInput.replace(/^\/+/, "").length === 0) {
 				return;
 			}
 
@@ -258,7 +276,11 @@ export default defineComponent({
 				apiHandler.renameObject,
 				this.selectedBucket,
 				this.row.key,
-				this.row.key.split("/").slice(0, -1).concat(this.renameInput).join("/"),
+				this.row.key
+					.split("/")
+					.slice(0, -1)
+					.concat(this.renameInput.replace(/^\/+/, ""))
+					.join("/"),
 			);
 
 			this.$bus.emit("fetchFiles");
@@ -297,56 +319,51 @@ export default defineComponent({
 			});
 		},
 		deleteConfirm: async function () {
-			if (this.row.type === "folder") {
-				// When deleting folders, first must copy the objects, because the popup close forces a reset on properties
-				const originalFolder = { ...this.row };
-				const folderContents = [...this.deleteFolderContents];
-				const folderContentsCount = this.deleteFolderInnerFilesCount;
+			// Closing the popup resets the properties, and the user can navigate to
+			// another bucket while this runs
+			const bucket = this.selectedBucket;
+			const row = this.row;
+			const folder = row.type === "folder";
+			if (folder && this.deleteFolderInnerFilesCount === null) return;
+			const keys = [
+				...this.deleteFolderContents.map(({ key }) => key),
+				row.key,
+			];
+			this.reset();
 
-				this.deleteModal = false;
-
-				const notif = this.q.notify({
-					group: false,
-					spinner: true,
-					message: "Deleting files...",
-					caption: "0%",
-					timeout: 0,
-				});
-
-				for (const [i, innerFile] of folderContents.entries()) {
-					if (innerFile.key) {
-						await apiHandler.deleteObject(innerFile.key, this.selectedBucket);
-					}
-					notif({
-						caption: `${Number.parseInt((i * 100) / (folderContentsCount + 1))}%`, // +1 because still needs to delete the folder
-					});
+			const notif = this.q.notify({
+				group: false,
+				spinner: true,
+				message: folder ? "Deleting files..." : "Deleting file...",
+				caption: folder ? "0%" : "",
+				timeout: 0,
+			});
+			try {
+				for (const [i, key] of keys.entries()) {
+					await apiHandler.deleteObject(key, bucket);
+					if (folder)
+						notif({ caption: `${Math.floor((i * 100) / keys.length)}%` });
 				}
-
-				await apiHandler.deleteObject(originalFolder.key, this.selectedBucket);
-
 				notif({
-					icon: "done", // we add an icon
-					spinner: false, // we reset the spinner setting so the icon can be displayed
-					caption: "100%",
-					message: "Folder deleted!",
-					timeout: 2500, // we will timeout it in 2.5s
+					icon: "done",
+					spinner: false,
+					caption: folder ? "100%" : "",
+					message: folder ? "Folder deleted!" : "File deleted!",
+					timeout: 2500,
 				});
-			} else {
-				this.deleteModal = false;
-				await apiHandler.deleteObject(this.row.key, this.selectedBucket);
-				this.q.notify({
-					group: false,
-					icon: "done", // we add an icon
-					spinner: false, // we reset the spinner setting so the icon can be displayed
-					message: "File deleted!",
-					timeout: 2500, // we will timeout it in 2.5s
+			} catch (error) {
+				notif({
+					type: "negative",
+					spinner: false,
+					caption: "",
+					message: `Could not delete ${row.name}: ${error.message}`,
+					timeout: 5000,
 				});
 			}
-
 			this.$bus.emit("fetchFiles");
-			this.reset();
 		},
 		reset: function () {
+			this.deleteRequest++;
 			this.loading = false;
 			this.deleteModal = false;
 			this.renameModal = false;

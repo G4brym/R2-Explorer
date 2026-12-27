@@ -184,8 +184,9 @@ export default defineComponent({
 					options.password = this.password;
 				}
 
-				if (this.maxDownloads > 0) {
-					options.maxDownloads = this.maxDownloads;
+				// Omitted keeps the current limit when editing, 0 removes it
+				if (this.maxDownloads > 0 || this.editing) {
+					options.maxDownloads = this.maxDownloads || 0;
 				}
 
 				const response = await apiHandler.createShareLink(

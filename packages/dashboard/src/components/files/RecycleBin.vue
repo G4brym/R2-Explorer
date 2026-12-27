@@ -3,7 +3,7 @@
   <UiModal v-model="open"><article class="card" style="width:600px;max-width:95vw">
     <section class="section text-h6">Recycle bin</section>
     <div class="items" separator>
-      <div class="list-item" v-for="item in items" :key="item.id"><span style="overflow-wrap:anywhere">{{item.id.slice(37)}}<span class="item-label">{{new Date(item.deleted).toLocaleString()}}</span></span>
+      <div class="list-item" v-for="item in items" :key="item.id"><span style="overflow-wrap:anywhere">{{item.key}}<span class="item-label">{{new Date(item.deleted).toLocaleString()}}</span></span>
         <span><UiAction flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /></span></div>
     </div>
     <footer class="actions"><UiAction v-if="cursor" flat label="More" @click="load(cursor)" :disable="busy"/><span class="grow"/><UiAction flat label="Close" data-dismiss/></footer>

@@ -107,11 +107,8 @@ export const bytesToMegabytes = (bytes) => {
 	return Math.round(bytes / 1024 ** 2);
 };
 
+// Must stay exact: "/a.txt" and "a.txt" are different objects
 export const encode = (key) => {
-	if (key && key !== "/" && key.startsWith("/")) {
-		// File keys should never start with /
-		key = key.slice(1);
-	}
 	return btoa(unescape(encodeURIComponent(key)));
 };
 
@@ -264,11 +261,27 @@ export const apiHandler = {
 			{
 				params: {
 					delimiter: delimiter,
-					prefix: prefix && prefix !== "/" ? encode(prefix) : "",
+					prefix: prefix ? encode(prefix) : "",
 					cursor: cursor,
 				},
 			},
 		);
+	},
+	/** Everything under a folder, including hidden files and nested folders. */
+	listFolder: async (bucket, folder) => {
+		const contents = [];
+		let cursor = null;
+		do {
+			const { data } = await apiHandler.listObjects(bucket, folder, "", cursor);
+			for (const { key } of data.objects ?? []) {
+				// Bulk operations rely on this list, never act outside the folder
+				if (!folder || !key.startsWith(folder))
+					throw new Error(`Unexpected file outside ${folder}: ${key}`);
+				if (key !== folder) contents.push({ key });
+			}
+			cursor = data.truncated ? data.cursor : null;
+		} while (cursor);
+		return contents;
 	},
 	fetchFilePage: async (
 		bucket,
@@ -340,73 +353,6 @@ export const apiHandler = {
 			truncated: response.data.truncated,
 			cursor: response.data.cursor,
 		};
-	},
-	fetchFile: async (bucket, prefix, delimiter = "/") => {
-		const mainStore = useMainStore();
-		let truncated = true;
-		let cursor = null;
-		const contentFiles = [];
-		const contentFolders = [];
-
-		while (truncated) {
-			const response = await apiHandler.listObjects(
-				bucket,
-				prefix,
-				delimiter,
-				cursor,
-			);
-
-			truncated = response.data.truncated;
-			cursor = response.data.cursor;
-
-			if (response.data.objects) {
-				const files = response.data.objects
-					.filter((obj) => {
-						return (
-							!(obj.key.endsWith("/") && delimiter !== "") && obj.key !== prefix
-						); // Remove selected folder when delimiter is defined
-					})
-					.map((obj) => mapFile(obj, prefix))
-					.filter((obj) => {
-						// Remove hidden files
-						return !(
-							mainStore.showHiddenFiles !== true && obj.name.startsWith(".")
-						);
-					});
-
-				for (const f of files) {
-					contentFiles.push(f);
-				}
-			}
-
-			if (response.data.delimitedPrefixes) {
-				const folders = response.data.delimitedPrefixes
-					.map((obj) => ({
-						name: obj.replace(prefix, ""),
-						hash: encode(obj.key),
-						key: obj,
-						lastModified: "--",
-						timestamp: 0,
-						size: "--",
-						sizeRaw: 0,
-						type: "folder",
-						icon: "folder",
-						color: "orange",
-					}))
-					.filter((obj) => {
-						// Remove hidden files
-						return !(
-							mainStore.showHiddenFiles !== true && obj.name.startsWith(".")
-						);
-					});
-
-				for (const f of folders) {
-					contentFolders.push(f);
-				}
-			}
-		}
-
-		return [...contentFolders, ...contentFiles];
 	},
 	createShareLink: (bucket, key, options) => {
 		return api.post(

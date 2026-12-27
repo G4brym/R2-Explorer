@@ -47,7 +47,7 @@ export default defineComponent({
 			const newFile = new Blob([""], { type: "text/plain" });
 			await apiHandler.uploadObjects(
 				newFile,
-				this.selectedFolder + this.newFileName,
+				this.selectedFolder + this.newFileName.replace(/^\/+/, ""),
 				this.selectedBucket,
 			);
 

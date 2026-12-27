@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { transfer, trashPrefix } from "./transfer";
+import { moveToTrash } from "./transfer";
 
 export class DeleteObject extends OpenAPIRoute {
 	schema = {
@@ -44,12 +44,7 @@ export class DeleteObject extends OpenAPIRoute {
 		requireKey(c, bucketName, key);
 		if (c.get("config").recycleBin && !key.startsWith(".r2-explorer/")) {
 			try {
-				await transfer(
-					bucket,
-					key,
-					`${trashPrefix}${crypto.randomUUID()}/${key}`,
-					true,
-				);
+				await moveToTrash(bucket, key);
 			} catch (error) {
 				if (!(error instanceof HTTPException && error.status === 404))
 					throw error;

@@ -1,4 +1,5 @@
 import { api } from "boot/axios";
+import { setUploadUser } from "components/utils/uploadManager";
 import { defineStore } from "pinia";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
@@ -27,6 +28,7 @@ export const useAuthStore = defineStore("auth", {
 			}
 			const target = form.remind ? localStorage : sessionStorage;
 			target.setItem(SESSION_KEY, token);
+			setUploadUser(useMainStore().auth?.username);
 		},
 		async CheckLoginInStorage(router: Router, q: typeof feedback) {
 			const token =
@@ -36,9 +38,11 @@ export const useAuthStore = defineStore("auth", {
 			api.defaults.headers.common.Authorization = `Basic ${token}`;
 			const authed = await useMainStore().loadServerConfigs(router, q, true);
 			if (!authed) clearSession();
+			else setUploadUser(useMainStore().auth?.username);
 			return !!authed;
 		},
 		async LogOut(router: Router) {
+			setUploadUser(null);
 			clearSession();
 			useMainStore().$reset();
 			await router.replace({ name: "login" });

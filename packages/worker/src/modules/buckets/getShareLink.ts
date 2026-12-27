@@ -55,6 +55,82 @@ export async function postShare(c: AppContext) {
 		cursor: c.req.query("cursor"),
 	});
 }
+function assertAvailable(share: ShareMetadata) {
+	if (share.expiresAt && Date.now() > share.expiresAt) {
+		throw new HTTPException(410, {
+			message: "Share link expired",
+		});
+	}
+	if (share.maxDownloads && share.currentDownloads >= share.maxDownloads) {
+		throw new HTTPException(403, {
+			message: "Download limit reached",
+		});
+	}
+}
+
+/**
+ * Conditional writes keep the counter exact when downloads overlap. R2 also
+ * rate limits writes to a single key, so both cases are retried.
+ * Returns a response when the download can't continue.
+ */
+async function countDownload(
+	c: AppContext,
+	bucket: R2Bucket,
+	shareId: string,
+	verified: ShareMetadata,
+	version: string,
+): Promise<Response | null> {
+	const metadataKey = `.r2-explorer/sharable-links/${shareId}.json`;
+	let share = verified;
+	let etag = version;
+	// Without a limit the counter is informative, don't delay the download
+	const attempts = verified.maxDownloads ? 10 : 3;
+	for (let attempt = 1; ; attempt++) {
+		const saved = await bucket
+			.put(
+				metadataKey,
+				JSON.stringify({
+					...share,
+					currentDownloads: (share.currentDownloads || 0) + 1,
+				}),
+				{
+					onlyIf: { etagMatches: etag },
+					httpMetadata: { contentType: "application/json" },
+					customMetadata: {
+						targetBucket: share.bucket,
+						targetKey: share.key,
+					},
+				},
+			)
+			.catch(() => null);
+		if (saved) return null;
+
+		if (attempt < attempts)
+			await new Promise((resolve) =>
+				setTimeout(resolve, Math.random() * Math.min(100 * attempt, 1000)),
+			);
+		const current = await bucket.get(metadataKey);
+		if (!current) {
+			throw new HTTPException(404, {
+				message: "Share link not found",
+			});
+		}
+		share = await current.json<ShareMetadata>();
+		etag = current.etag;
+		assertAvailable(share);
+		if (
+			share.passwordHash !== verified.passwordHash ||
+			share.key !== verified.key
+		)
+			return c.text("Share changed; retry", 409);
+		if (attempt >= attempts) {
+			if (!share.maxDownloads) return null;
+			c.header("Retry-After", "2");
+			return c.text("Too many simultaneous downloads; retry", 503);
+		}
+	}
+}
+
 async function serveShare(
 	c: AppContext,
 	shareId: string,
@@ -99,22 +175,7 @@ async function serveShare(
 		});
 	}
 
-	// Check expiration
-	if (shareMetadata.expiresAt && Date.now() > shareMetadata.expiresAt) {
-		throw new HTTPException(410, {
-			message: "Share link expired",
-		});
-	}
-
-	// Check download limit
-	if (
-		shareMetadata.maxDownloads &&
-		shareMetadata.currentDownloads >= shareMetadata.maxDownloads
-	) {
-		throw new HTTPException(403, {
-			message: "Download limit reached",
-		});
-	}
+	assertAvailable(shareMetadata);
 
 	// Validate password if required
 	if (shareMetadata.passwordHash) {
@@ -163,33 +224,28 @@ async function serveShare(
 		)
 			return c.notFound();
 	}
-	const file = await bucket.get(target);
+	// Only count downloads of files that exist
+	if (!(await bucket.head(target))) {
+		throw new HTTPException(404, {
+			message: "Shared file not found",
+		});
+	}
+	const rejected = await countDownload(
+		c,
+		bucket,
+		shareId,
+		shareMetadata,
+		version,
+	);
+	if (rejected) return rejected;
 
+	const file = await bucket.get(target);
 	if (!file) {
 		throw new HTTPException(404, {
 			message: "Shared file not found",
 		});
 	}
 
-	// Increment download counter only after confirming file exists
-	shareMetadata.currentDownloads++;
-	const saved = await bucket.put(
-		`.r2-explorer/sharable-links/${shareId}.json`,
-		JSON.stringify(shareMetadata),
-		{
-			onlyIf: { etagMatches: version },
-			httpMetadata: { contentType: "application/json" },
-			customMetadata: {
-				targetBucket: shareMetadata.bucket,
-				targetKey: shareMetadata.key,
-			},
-		},
-	);
-
-	if (!saved) {
-		await file.body.cancel();
-		return c.text("Share changed; retry", 409);
-	}
 	// Return the file with proper headers
 	const headers = new Headers();
 	file.writeHttpMetadata(headers);

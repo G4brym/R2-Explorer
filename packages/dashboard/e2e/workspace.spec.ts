@@ -115,7 +115,9 @@ test("selection keyboard shortcuts require confirmation before deleting", async 
 	await expect(page.getByRole("toolbar")).toHaveCount(0);
 	await page.getByLabel(`Select ${file}`).check();
 	await page.keyboard.press("Delete");
-	await expect(page.getByText("Includes nested files.")).toBeVisible();
+	await expect(
+		page.getByText("Includes nested and hidden files."),
+	).toBeVisible();
 	await button(page, "Cancel").click();
 	await expect(row(page, file)).toBeVisible();
 });

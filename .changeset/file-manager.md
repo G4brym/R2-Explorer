@@ -4,7 +4,7 @@
 
 Add resumable multipart transfers with retry, progress, pause and cancel. After refreshing the dashboard, reselect the same file to continue uploading.
 Download folders recursively as streaming ZIP archives.
-Move and copy now reject overwrites by default (pass `replace: true` to opt in). Set `recycleBin: true` to restore deleted files.
+Move and copy now reject overwrites by default with a 409 (pass `replace: true` to opt in). `GET /shares` returns 25 shares per page with a `cursor`. Set `recycleBin: true` to restore deleted files.
 Use checkboxes, Ctrl/Cmd and Shift to select files for batch copy, move, delete or download.
 Copy encoded HTTPS links as plain URLs, Markdown or HTML.
 Choose Light, Dark or System in the responsive dashboard.

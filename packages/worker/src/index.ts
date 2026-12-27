@@ -196,6 +196,11 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 	openapi.get("/share/:shareId", GetShareLink);
 	app.post("/share/:shareId", postShare);
 
+	// Never answer API requests with the dashboard HTML
+	app.all("/api/*", () =>
+		Response.json({ msg: "404, not found!" }, { status: 404 }),
+	);
+
 	openapi.get("/", dashboardIndex);
 	openapi.get("*", dashboardRedirect);
 

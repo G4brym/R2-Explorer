@@ -10,6 +10,7 @@ const SPEED_WINDOW_MS = 10_000;
 const SAMPLE_SIZE = 64 * 1024;
 const PERSISTED_FIELDS = [
 	"id",
+	"user",
 	"bucket",
 	"key",
 	"name",
@@ -29,6 +30,9 @@ const PERSISTED_FIELDS = [
  * cancelling. Finished uploads are removed from the list.
  */
 export const uploads = reactive({ items: [] });
+
+// Pending uploads are only shown to the user that started them
+let currentUser = null;
 
 let onIdle = () => {};
 export function setOnIdle(callback) {
@@ -114,7 +118,7 @@ function restore() {
 	} catch {}
 
 	for (const record of ids.map(load)) {
-		if (!record) continue;
+		if (!record || (record.user ?? null) !== currentUser) continue;
 		addItem({
 			...record,
 			status: "needs-file",
@@ -249,7 +253,9 @@ function postBlob(path, blob, params, signal, onProgress) {
 async function statTarget(item) {
 	try {
 		const { data } = await withRetry(() =>
-			api.get(`/buckets/${item.bucket}/${encode(item.key)}/head`),
+			api.get(
+				`/buckets/${item.bucket}/${encodeURIComponent(encode(item.key))}/head`,
+			),
 		);
 		return data?.uploaded ? { uploaded: data.uploaded, size: data.size } : null;
 	} catch (e) {
@@ -458,6 +464,7 @@ export async function enqueue(files, bucket) {
 
 		addItem({
 			id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+			user: currentUser,
 			bucket,
 			key,
 			name: file.name,
@@ -531,6 +538,16 @@ export async function cancel(item) {
 		item.status = "error";
 		item.error = `Unable to cancel: ${errorMessage(e)}`;
 	}
+}
+
+/** Call on sign in and sign out. Interrupted uploads can be resumed later. */
+export function setUploadUser(username) {
+	const user = username ?? null;
+	if (user === currentUser) return;
+	for (const item of uploads.items) pause(item);
+	uploads.items.splice(0);
+	currentUser = user;
+	restore();
 }
 
 restore();

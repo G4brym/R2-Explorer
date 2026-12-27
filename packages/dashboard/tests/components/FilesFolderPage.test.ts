@@ -62,7 +62,7 @@ describe("FilesFolderPage", () => {
 		const wrapper = await mountPage();
 		await flushPromises();
 
-		expect(wrapper.vm.breadcrumbs).toEqual([{ name: "my-bucket", path: "/" }]);
+		expect(wrapper.vm.breadcrumbs).toEqual([{ name: "my-bucket", path: "" }]);
 	});
 
 	it("renders empty state text when no files", async () => {

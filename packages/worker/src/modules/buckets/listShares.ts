@@ -8,7 +8,7 @@ export class ListShares extends OpenAPIRoute {
 	schema = {
 		operationId: "get-bucket-shares",
 		tags: ["Buckets"],
-		summary: "List all active shares in bucket",
+		summary: "List shares in bucket, 25 per page",
 		request: {
 			query: z.object({ cursor: z.string().optional() }),
 			params: z.object({
@@ -35,6 +35,10 @@ export class ListShares extends OpenAPIRoute {
 									hasPassword: z.boolean(),
 								}),
 							),
+							cursor: z
+								.string()
+								.nullable()
+								.describe("Pass it back to get the next page"),
 						}),
 					},
 				},

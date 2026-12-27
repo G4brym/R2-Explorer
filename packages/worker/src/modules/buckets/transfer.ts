@@ -36,6 +36,37 @@ export async function transfer(
 	return result;
 }
 
+// Trash entries are `<uuid>/<key>`. When that exceeds the R2 key limit the
+// object is stored as `<uuid>/~long` and its key as the content of `<uuid>`.
+const longEntry = "~long";
+const maxKeyBytes = 1024;
+
+export async function moveToTrash(bucket: R2Bucket, key: string) {
+	const entry = trashPrefix + crypto.randomUUID();
+	const target = `${entry}/${key}`;
+	if (new TextEncoder().encode(target).length <= maxKeyBytes)
+		return transfer(bucket, key, target, true);
+
+	await bucket.put(entry, key);
+	try {
+		return await transfer(bucket, key, `${entry}/${longEntry}`, true);
+	} catch (error) {
+		// Keep the name only if a copy was made
+		if (!(await bucket.head(`${entry}/${longEntry}`)))
+			await bucket.delete(entry);
+		throw error;
+	}
+}
+
+/** Original key of a trash entry, `name` is set for the long ones. */
+async function originalKey(bucket: R2Bucket, id: string) {
+	const key = id.slice(37);
+	if (key !== longEntry) return { key };
+	const name = trashPrefix + id.slice(0, 36);
+	const stored = await bucket.get(name);
+	return stored ? { key: await stored.text(), name } : { key };
+}
+
 export async function trash(c: AppContext) {
 	requireAdmin(c, c.req.param("bucket") ?? "");
 	if (!c.get("config").recycleBin) return c.notFound();
@@ -48,10 +79,18 @@ export async function trash(c: AppContext) {
 			limit: 100,
 		});
 		return c.json({
-			items: page.objects.map((o) => ({
-				id: o.key.slice(trashPrefix.length),
-				deleted: o.uploaded,
-			})),
+			items: await Promise.all(
+				page.objects
+					.map((o) => ({
+						id: o.key.slice(trashPrefix.length),
+						deleted: o.uploaded,
+					}))
+					.filter(({ id }) => id.includes("/"))
+					.map(async (item) => ({
+						...item,
+						key: (await originalKey(bucket, item.id)).key,
+					})),
+			),
 			cursor: page.truncated ? page.cursor : null,
 		});
 	}
@@ -62,6 +101,8 @@ export async function trash(c: AppContext) {
 		id.slice(37).startsWith(".r2-explorer/")
 	)
 		return c.text("Invalid trash entry", 400);
-	await transfer(bucket, trashPrefix + id, id.slice(37), true);
+	const { key, name } = await originalKey(bucket, id);
+	await transfer(bucket, trashPrefix + id, key, true);
+	if (name) await bucket.delete(name);
 	return c.json({ success: true });
 }

@@ -37,10 +37,21 @@
 
 <script>
 import { api } from "boot/axios";
+import DOMPurify from "dompurify";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 import { apiHandler, decode, encode } from "../../appUtils";
+
+// Not SVG, it can contain scripts
+const INLINE_IMAGES = [
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+	"image/avif",
+	"image/bmp",
+];
 
 export default defineComponent({
 	name: "EmailFolderPage",
@@ -99,46 +110,12 @@ export default defineComponent({
 			);
 
 			this.file = fileData.data;
-			let htmlContent = fileData.data.html;
-
-			if (htmlContent) {
-				// Add target blank to all links
-				htmlContent = htmlContent.replaceAll(
-					/<a(.*?)>(.*?)<\/a>/gi,
-					'<a$1 target="_blank">$2</a>',
-				);
-
-				// Inject attachment url and replace in html to point to correct path
-				for (const att of fileData.data.attachments) {
-					att.display = true;
-
-					let contentId = att.contentId;
-					if (contentId) {
-						if (contentId.startsWith("<") && contentId.endsWith(">")) {
-							contentId = contentId.substring(1, contentId.length - 1);
-						}
-
-						const matchString = `cid:${contentId}`;
-						if (htmlContent.includes(matchString)) {
-							// Requests need the session header, so images are inlined as blobs
-							try {
-								const url = await this.attachmentUrl(att);
-								this.objectUrls.push(url);
-								htmlContent = htmlContent.replaceAll(matchString, url);
-								att.display = false;
-							} catch {
-								// Keep it in the attachment list
-							}
-						}
-					}
-				}
-
-				this.srcdoc = htmlContent;
+			const attachments = fileData.data.attachments || [];
+			if (fileData.data.html) {
+				this.srcdoc = await this.renderHtml(fileData.data.html, attachments);
 			}
 
-			this.attachments = (fileData.data.attachments || []).filter(
-				(obj) => obj.display !== false,
-			);
+			this.attachments = attachments.filter((obj) => obj.display !== false);
 
 			apiHandler
 				.headFile(this.selectedBucket, this.filePath)
@@ -201,20 +178,57 @@ export default defineComponent({
 				timeout: 2500, // we will timeout it in 2.5s
 			});
 		},
-		attachmentUrl: async function (attachment) {
+		/**
+		 * Emails are untrusted, and links open outside the iframe sandbox. Only
+		 * inline images get a blob: URL (which has the origin of the dashboard).
+		 */
+		renderHtml: async function (html, attachments) {
+			const doc = new DOMParser().parseFromString(
+				DOMPurify.sanitize(html, {
+					WHOLE_DOCUMENT: true,
+					FORBID_TAGS: ["svg", "math", "form"],
+				}),
+				"text/html",
+			);
+			for (const link of doc.querySelectorAll("a, area")) {
+				link.target = "_blank";
+				link.rel = "noopener noreferrer";
+			}
+			for (const attachment of attachments) {
+				const type = attachment.mimeType?.toLowerCase();
+				const id = attachment.contentId?.replace(/^<|>$/g, "");
+				if (!id || !INLINE_IMAGES.includes(type)) continue;
+				const images = [...doc.images].filter(
+					(img) => img.getAttribute("src") === `cid:${id}`,
+				);
+				if (images.length === 0) continue;
+				try {
+					// Requests need the session header, so images are inlined as blobs
+					const url = await this.attachmentUrl(attachment, type);
+					this.objectUrls.push(url);
+					for (const img of images) img.src = url;
+					attachment.display = false;
+				} catch {
+					// Keep it in the attachment list
+				}
+			}
+			return `<!doctype html>${doc.documentElement.outerHTML}`;
+		},
+		attachmentUrl: async function (attachment, type) {
 			const folder = this.filePath.replace(/\.json$/, "");
 			const { data } = await apiHandler.downloadFile(
 				this.selectedBucket,
 				`${folder}/${attachment.filename}`,
 				{ downloadType: "blob" },
 			);
-			return URL.createObjectURL(
-				new Blob([data], { type: attachment.mimeType }),
-			);
+			return URL.createObjectURL(new Blob([data], { type }));
 		},
 		downloadAtt: async function (attachment) {
 			try {
-				const url = await this.attachmentUrl(attachment);
+				const url = await this.attachmentUrl(
+					attachment,
+					"application/octet-stream",
+				);
 				const link = document.createElement("a");
 				link.download = attachment.filename;
 				link.href = url;

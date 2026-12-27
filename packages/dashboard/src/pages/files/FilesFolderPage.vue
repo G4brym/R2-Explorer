@@ -155,31 +155,15 @@ export default defineComponent({
 			return this.selectedFolder + this.searchQuery;
 		},
 		breadcrumbs: function () {
-			if (this.selectedFolder) {
-				return [
-					{
-						name: this.selectedBucket,
-						path: "/",
-					},
-					...this.selectedFolder
-						.split("/")
-						.filter((obj) => obj !== "")
-						.map((item, index, arr) => {
-							return {
-								name: item,
-								path: `${arr
-									.slice(0, index + 1)
-									.join("/")
-									.replace("Home/", "")}/`,
-							};
-						}),
-				];
-			}
+			const root = { name: this.selectedBucket, path: "" };
+			// Kept exact, folder names can be empty ("/a/", "a//b/")
+			const parts = this.selectedFolder.split("/").slice(0, -1);
 			return [
-				{
-					name: this.selectedBucket,
-					path: "/",
-				},
+				root,
+				...parts.map((name, index) => ({
+					name: name || "/",
+					path: `${parts.slice(0, index + 1).join("/")}/`,
+				})),
 			];
 		},
 	},
@@ -382,7 +366,7 @@ export default defineComponent({
 						.dialog({
 							title: `${action} ${rows.length} selected items?`,
 							message: deleting
-								? "Includes nested files."
+								? "Includes nested and hidden files."
 								: "Destination folder from bucket root (leave empty for root)",
 							...(deleting ? {} : { prompt: { model: "", type: "text" } }),
 							cancel: true,
@@ -411,7 +395,7 @@ export default defineComponent({
 				for (const row of rows) {
 					const folder = row.type === "folder";
 					const objects = folder
-						? await apiHandler.fetchFile(bucket, row.key, "")
+						? await apiHandler.listFolder(bucket, row.key)
 						: [row];
 					if (folder && deleting) objects.push(row);
 					const target =
@@ -482,10 +466,14 @@ export default defineComponent({
 			evt.currentTarget?.focus();
 		},
 		breadcrumbsClick: function (obj) {
-			this.$router.push({
-				name: "files-folder",
-				params: { bucket: this.selectedBucket, folder: encode(obj.path) },
-			});
+			this.$router.push(
+				obj.path
+					? {
+							name: "files-folder",
+							params: { bucket: this.selectedBucket, folder: encode(obj.path) },
+						}
+					: { name: "files-home", params: { bucket: this.selectedBucket } },
+			);
 		},
 		openObject: function (row) {
 			if (row.type === "folder") {

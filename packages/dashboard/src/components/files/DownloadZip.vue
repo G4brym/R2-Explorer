@@ -7,15 +7,31 @@
 
 <script>
 import { api } from "boot/axios";
-import { bytesToSize, sleep } from "src/appUtils";
+import { bytesToSize, encode, sleep } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { dedupePaths, entryPath, writeZip, zipName } from "src/zipStream";
 import { useMainStore } from "stores/main-store";
 
 const BLOB_PART_SIZE = 16 * 1024 * 1024;
 
-// Unlike appUtils.encode, keeps a leading "/" so the exact key is requested
-const encodeKey = (key) => btoa(unescape(encodeURIComponent(key)));
+/** Fails instead of archiving a truncated or unexpected response. */
+function checkSize(stream, expected) {
+	let received = 0;
+	return stream.pipeThrough(
+		new TransformStream({
+			transform(chunk, controller) {
+				received += chunk.length;
+				controller.enqueue(chunk);
+			},
+			flush() {
+				if (received !== expected)
+					throw new Error(
+						`expected ${expected} bytes but received ${received}, the file may have changed`,
+					);
+			},
+		}),
+	);
+}
 
 /** GET with retries for network and server errors, until the headers arrive. */
 async function get(url, config) {
@@ -178,11 +194,14 @@ export default {
 					async (entry) => {
 						try {
 							const response = await get(
-								`/buckets/${bucket}/${encodeKey(entry.key)}`,
+								`/buckets/${bucket}/${encodeURIComponent(encode(entry.key))}`,
 								// Going through axios keeps the auth headers
 								{ adapter: "fetch", responseType: "stream", signal },
 							);
-							return response.data;
+							// Compressed responses are decoded by the browser
+							return response.headers.get("content-encoding")
+								? response.data
+								: checkSize(response.data, entry.size);
 						} catch (err) {
 							throw new Error(`${entry.key}: ${err.message || err}`);
 						}
@@ -235,7 +254,7 @@ export default {
 				let cursor = null;
 				do {
 					const { data } = await get(`/buckets/${bucket}`, {
-						params: { prefix: encodeKey(row.key), delimiter: "", cursor },
+						params: { prefix: encode(row.key), delimiter: "", cursor },
 						signal,
 					});
 					for (const obj of data.objects) {
