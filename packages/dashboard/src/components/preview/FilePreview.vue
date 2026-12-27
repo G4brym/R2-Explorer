@@ -426,22 +426,30 @@ export default {
 				timeout: 0,
 			});
 
-			const blobProperties = {};
-			if (this.file.httpMetadata?.contentType) {
-				blobProperties["type"] = this.file.httpMetadata?.contentType;
-			}
-			const newFile = new Blob([this.fileDataEdited], blobProperties);
-
-			await apiHandler.uploadObjects(
-				newFile,
-				this.file.key,
-				this.selectedBucket,
-				(progressEvent) => {
+			const bucket = this.selectedBucket;
+			const { key } = this.file;
+			const content = this.fileDataEdited;
+			try {
+				// Not every listing includes the metadata
+				const { httpMetadata } = await apiHandler.headFile(bucket, key);
+				const newFile = new Blob([content], {
+					type: httpMetadata?.contentType ?? "",
+				});
+				await apiHandler.uploadObjects(newFile, key, bucket, (progress) => {
 					notif({
-						caption: `${Number.parseInt((progressEvent.loaded * 100) / newFile.size)}%`,
+						caption: `${Math.floor((progress.loaded * 100) / newFile.size)}%`,
 					});
-				},
-			);
+				});
+			} catch (error) {
+				notif({
+					type: "negative",
+					spinner: false,
+					caption: "",
+					message: `Could not update the file: ${error.message}`,
+					timeout: 5000,
+				});
+				return;
+			}
 
 			notif({
 				icon: "done", // we add an icon

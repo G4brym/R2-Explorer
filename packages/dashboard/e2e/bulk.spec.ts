@@ -60,3 +60,63 @@ test("deleting a folder named / keeps the rest of the bucket", async ({
 		for (const key of keys) await deleteObject(request, key);
 	}
 });
+
+test("dragging into a folder keeps its exact key", async ({
+	page,
+	request,
+}) => {
+	const keys = ["/doc", "/docs/keep.txt", "/docs/doc", "docs/doc"];
+	for (const key of keys.slice(0, 2)) await uploadFile(request, key, key);
+	const status = async (key: string) =>
+		(
+			await request.get(
+				`/api/buckets/${BUCKET}/${encodeURIComponent(btoa(key))}/head`,
+			)
+		).status();
+	try {
+		await page.goto(`/${BUCKET}/files/${encodeURIComponent(btoa("/"))}`);
+		const table = page.locator(".file-table");
+		await table
+			.getByText("doc", { exact: true })
+			.dragTo(table.getByText(/^docs\/?$/));
+		const ok = page.getByRole("button", { name: "OK" });
+		await ok.click({ timeout: 3000 }).catch(() => {});
+		await expect.poll(() => status("/docs/doc")).toBe(200);
+		expect(await status("/doc")).toBe(404);
+		expect(await status("docs/doc")).toBe(404);
+	} finally {
+		for (const key of keys) await deleteObject(request, key);
+	}
+});
+
+test("editing metadata from search keeps the existing values", async ({
+	page,
+	request,
+}) => {
+	const key = "e2e-meta-search.md";
+	await uploadFile(request, key, "text");
+	const url = `/api/buckets/${BUCKET}/${encodeURIComponent(btoa(key))}`;
+	try {
+		await request.post(url, {
+			data: {
+				httpMetadata: { contentType: "text/markdown" },
+				customMetadata: { owner: "me" },
+			},
+		});
+		await page.goto(`/${BUCKET}/files`);
+		await page.getByLabel("Search filters").click();
+		await page.getByPlaceholder("Search anywhere...").fill("meta-search");
+		await page.getByText("Apply filters").click();
+		await page.getByText(key).first().click({ button: "right" });
+		await page.getByText("Update Metadata").click();
+		const save = page.getByRole("button", { name: "Update Metadata" });
+		await expect(save).toBeEnabled();
+		await save.click();
+		await expect(page.getByText("File Updated!")).toBeVisible();
+		const head = await (await request.get(`${url}/head`)).json();
+		expect(head.httpMetadata.contentType).toBe("text/markdown");
+		expect(head.customMetadata).toEqual({ owner: "me" });
+	} finally {
+		await deleteObject(request, key);
+	}
+});

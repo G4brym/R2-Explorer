@@ -246,7 +246,7 @@ export default defineComponent({
 			if (
 				this.working ||
 				row.key === target.key ||
-				target.key.startsWith(row.key) ||
+				(row.type === "folder" && target.key.startsWith(row.key)) ||
 				!this.mainStore.canWrite(this.selectedBucket, target.key) ||
 				!this.mainStore.canWrite(this.selectedBucket, row.key)
 			)
@@ -255,7 +255,7 @@ export default defineComponent({
 			if (
 				rows.some(
 					(r) =>
-						target.key.startsWith(r.key) ||
+						(r.type === "folder" && target.key.startsWith(r.key)) ||
 						!this.mainStore.canWrite(this.selectedBucket, r.key),
 				)
 			)
@@ -356,7 +356,9 @@ export default defineComponent({
 			this.anchor = rows.length === 1 ? rows[0] : null;
 		},
 		async batch(action, destination) {
+			// Captured now, as the user can navigate while this runs
 			const bucket = this.selectedBucket;
+			const { options } = this.$refs;
 			const rows = [...this.selection];
 			const deleting = action === "Delete";
 			const answer =
@@ -377,7 +379,8 @@ export default defineComponent({
 				));
 			if (answer === null) return;
 			const path = deleting ? "" : answer.replace(/^\/+|\/+$/g, "");
-			const prefix = path ? `${path}/` : "";
+			// Only typed paths are normalized, `destination` is an exact folder key
+			const prefix = destination ?? (path ? `${path}/` : "");
 			if (
 				!deleting &&
 				rows.some((r) => r.type === "folder" && prefix.startsWith(r.key))
@@ -412,7 +415,7 @@ export default defineComponent({
 					for (const obj of objects) {
 						if (deleting) await apiHandler.deleteObject(obj.key, bucket);
 						else if (
-							!(await this.$refs.options.transferFile(
+							!(await options.transferFile(
 								action === "Move"
 									? apiHandler.renameObject
 									: apiHandler.copyObject,

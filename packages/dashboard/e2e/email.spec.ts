@@ -158,9 +158,9 @@ test.describe("Email", () => {
 			subject: "With files",
 			fromName: "Alice",
 			fromAddress: "alice@example.com",
-			html: '<p>Inline</p><img src="cid:logo"><a href="cid:page">Open</a><a href="javascript:alert(1)">Run</a><script>parent.hacked=1</script>',
+			html: '<style><!-- p { color: rgb(1, 2, 3) } --></style><p style="background-image:url(cid:logo)">Inline</p><img src="cid:logo"><a href="cid:page">Open</a><a href="javascript:alert(1)">Run</a><script>parent.hacked=1</script>',
 			attachments: [
-				{ filename: "logo.png", mimeType: "image/png", contentId: "<logo>" },
+				{ filename: "logo.png", mimeType: "image/jpg", contentId: "<logo>" },
 				{ filename: "Relatório?.txt", mimeType: "text/plain" },
 				{ filename: "page.html", mimeType: "text/html", contentId: "<page>" },
 			],
@@ -179,7 +179,10 @@ test.describe("Email", () => {
 			// Attachments must never open as a page with the dashboard's origin
 			const markup = await page.locator("iframe").getAttribute("srcdoc");
 			expect(markup).not.toMatch(/href="(blob|javascript):|<script/);
-			expect(markup?.match(/blob:/g)).toHaveLength(1);
+			expect(markup?.match(/blob:/g)).toHaveLength(2);
+			await expect(
+				page.frameLocator("iframe").getByText("Inline"),
+			).toHaveCSS("color", "rgb(1, 2, 3)");
 			const download = page.waitForEvent("download");
 			await page
 				.getByRole("button", { name: "Download Relatório?.txt" })

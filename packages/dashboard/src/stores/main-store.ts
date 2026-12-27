@@ -22,6 +22,7 @@ type ConfigResponse = {
 	auth?: Identity;
 };
 import { api } from "boot/axios";
+import { setUploadUser } from "components/utils/uploadManager";
 import { defineStore } from "pinia";
 
 export const useMainStore = defineStore("main", {
@@ -73,6 +74,7 @@ export const useMainStore = defineStore("main", {
 				this.canSignIn = response.data.canSignIn === true;
 				this.config = response.data.config;
 				this.auth = response.data.auth;
+				setUploadUser(this.auth?.username);
 				this.version = response.data.version;
 				this.showHiddenFiles = !!response.data.config.showHiddenFiles;
 				this.buckets = response.data.buckets;

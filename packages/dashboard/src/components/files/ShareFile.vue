@@ -276,6 +276,13 @@ export default defineComponent({
 			this.shares = [];
 		},
 	},
+	watch: {
+		// The open popup is about files that are no longer on screen
+		selectedBucket: function () {
+			this.createShareModal = false;
+			this.manageSharesModal = false;
+		},
+	},
 	computed: {
 		selectedBucket: function () {
 			return this.$route.params.bucket;

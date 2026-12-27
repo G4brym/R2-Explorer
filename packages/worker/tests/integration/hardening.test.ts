@@ -66,6 +66,19 @@ describe("Simultaneous share downloads", () => {
 	});
 });
 
+describe("HEAD on a share", () => {
+	it("returns the headers without using a download", async () => {
+		const id = await share({ maxDownloads: 1 });
+		const head = await call(`/share/${id}`, "HEAD");
+		expect(head.status).toBe(200);
+		expect(head.headers.get("etag")).toBeTruthy();
+		expect(await head.text()).toBe("");
+		expect((await stored(id)).currentDownloads).toBe(0);
+		const get = await call(`/share/${id}`);
+		expect(await get.text()).toBe("content");
+	});
+});
+
 describe("Editing shares", () => {
 	it("keeps the download limit when omitted and removes it with 0", async () => {
 		const id = await share({ maxDownloads: 5 });

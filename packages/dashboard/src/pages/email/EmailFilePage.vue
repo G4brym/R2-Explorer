@@ -183,8 +183,12 @@ export default defineComponent({
 		 * inline images get a blob: URL (which has the origin of the dashboard).
 		 */
 		renderHtml: async function (html, attachments) {
+			// Outlook wraps its styles in comments, which would be removed
+			const markup = html.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, (style) =>
+				style.replace(/<!--|-->/g, ""),
+			);
 			const doc = new DOMParser().parseFromString(
-				DOMPurify.sanitize(html, {
+				DOMPurify.sanitize(markup, {
 					WHOLE_DOCUMENT: true,
 					FORBID_TAGS: ["svg", "math", "form"],
 				}),
@@ -195,18 +199,40 @@ export default defineComponent({
 				link.rel = "noopener noreferrer";
 			}
 			for (const attachment of attachments) {
-				const type = attachment.mimeType?.toLowerCase();
+				const type = attachment.mimeType
+					?.toLowerCase()
+					.replace(/^image\/p?jpg$|^image\/pjpeg$/, "image/jpeg");
 				const id = attachment.contentId?.replace(/^<|>$/g, "");
 				if (!id || !INLINE_IMAGES.includes(type)) continue;
-				const images = [...doc.images].filter(
-					(img) => img.getAttribute("src") === `cid:${id}`,
+				const isReference = (cid) => {
+					try {
+						return cid === id || decodeURIComponent(cid) === id;
+					} catch {
+						return false;
+					}
+				};
+				const embed = (text, url) =>
+					text.replace(/cid:([^\s"'()]+)/gi, (match, cid) =>
+						isReference(cid) ? url : match,
+					);
+				const attributes = ["src", "background", "style"].flatMap((name) =>
+					[...doc.querySelectorAll(`img[src], [${name}]:not([src])`)]
+						.map((element) => element.getAttributeNode(name))
+						.filter(Boolean),
 				);
-				if (images.length === 0) continue;
+				const targets = [
+					...new Set(attributes),
+					...[...doc.querySelectorAll("style")].map((s) => s.firstChild),
+				].filter(
+					(node) => node && embed(node.nodeValue, "") !== node.nodeValue,
+				);
+				if (targets.length === 0) continue;
 				try {
 					// Requests need the session header, so images are inlined as blobs
 					const url = await this.attachmentUrl(attachment, type);
 					this.objectUrls.push(url);
-					for (const img of images) img.src = url;
+					for (const node of targets)
+						node.nodeValue = embed(node.nodeValue, url);
 					attachment.display = false;
 				} catch {
 					// Keep it in the attachment list

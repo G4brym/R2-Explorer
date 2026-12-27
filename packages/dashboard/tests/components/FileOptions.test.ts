@@ -90,4 +90,42 @@ describe("FileOptions folder deletion", () => {
 		});
 		expect(deleted()).toEqual([]);
 	});
+
+	it("closes the popup when the bucket changes", async () => {
+		const { wrapper, vm } = await mountOptions();
+		vi.mocked(api.get).mockResolvedValue(page("p/1"));
+		await vm.deleteObject(folder("p/"));
+		expect(vm.deleteModal).toBe(true);
+		await wrapper.vm.$router.push("/B/files");
+		await flushPromises();
+		expect(vm.deleteModal).toBe(false);
+		expect(deleted()).toEqual([]);
+	});
+
+	it("renames only the last part of the key", async () => {
+		const { vm } = await mountOptions();
+		// Search results use the path as name
+		await vm.renameObject({ key: "x/n/a.txt", name: "n/a.txt", type: "file" });
+		expect(vm.renameInput).toBe("a.txt");
+	});
+
+	it("loads the current metadata before editing", async () => {
+		const { vm } = await mountOptions();
+		vi.mocked(api.get).mockResolvedValue({
+			status: 200,
+			data: {
+				key: "a.md",
+				size: 1,
+				uploaded: new Date().toISOString(),
+				httpMetadata: { contentType: "text/markdown" },
+				customMetadata: { owner: "me" },
+			},
+		});
+		await vm.updateMetadataObject({ key: "a.md", name: "a.md", type: "file" });
+		expect(vm.updateHttpMetadata).toEqual([
+			{ key: "contentType", value: "text/markdown" },
+		]);
+		expect(vm.updateCustomMetadata).toEqual([{ key: "owner", value: "me" }]);
+		expect(vm.loading).toBe(false);
+	});
 });

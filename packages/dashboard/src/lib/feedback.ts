@@ -15,7 +15,7 @@ type Prompt = {
 };
 export const notices = reactive(new Map<number, Notice>());
 export const question = shallowRef<
-	(Prompt & { finish: (value?: string) => void }) | null
+	(Prompt & { id: number; finish: (value?: string) => void }) | null
 >(null);
 let id = 0;
 function notify(initial: Notice) {
@@ -31,17 +31,24 @@ function notify(initial: Notice) {
 	update(initial);
 	return update;
 }
+// Shown one at a time, in order
+const pending: NonNullable<typeof question.value>[] = [];
 function dialog(options: Prompt) {
 	let ok: (val: string) => void = () => {};
 	let dismiss: () => void = () => {};
-	question.value = {
+	const entry = {
 		...options,
-		finish(value) {
-			question.value = null;
+		id: ++id,
+		finish(value?: string) {
+			if (pending[0] !== entry) return;
+			pending.shift();
+			question.value = pending[0] ?? null;
 			if (value !== undefined) ok(value);
 			dismiss();
 		},
 	};
+	pending.push(entry);
+	question.value = pending[0];
 	return {
 		onOk(callback: typeof ok) {
 			ok = callback;

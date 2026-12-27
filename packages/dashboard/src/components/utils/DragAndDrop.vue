@@ -117,12 +117,12 @@ export default {
 			event.target.value = "";
 			this.uploadFiles(folders);
 		},
-		async uploadFiles(folders) {
-			if (!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder))
-				return;
-			// Captured now, as the user can navigate while folders are created
-			const bucket = this.selectedBucket;
-			const parentFolder = this.selectedFolder;
+		/** Captured early, as the user can navigate while files are processed. */
+		destination() {
+			return { bucket: this.selectedBucket, parentFolder: this.selectedFolder };
+		},
+		async uploadFiles(folders, { bucket, parentFolder } = this.destination()) {
+			if (!this.mainStore.canWrite(bucket, parentFolder)) return;
 			const uploads = [];
 			let createdFolders = false;
 
@@ -202,6 +202,7 @@ export default {
 			}
 
 			this.isHover = false;
+			const destination = this.destination();
 
 			// The browser empties dataTransfer after the first await
 			const rootFiles = [...event.dataTransfer.files];
@@ -227,7 +228,7 @@ export default {
 				(file) => folders[file.name] === undefined,
 			);
 
-			this.uploadFiles(folders);
+			this.uploadFiles(folders, destination);
 		},
 	},
 	mounted() {

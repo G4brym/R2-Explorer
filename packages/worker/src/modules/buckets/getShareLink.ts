@@ -225,21 +225,19 @@ async function serveShare(
 			return c.notFound();
 	}
 	// Only count downloads of files that exist
-	if (!(await bucket.head(target))) {
+	const info = await bucket.head(target);
+	if (!info) {
 		throw new HTTPException(404, {
 			message: "Shared file not found",
 		});
 	}
-	const rejected = await countDownload(
-		c,
-		bucket,
-		shareId,
-		shareMetadata,
-		version,
-	);
+	const isHead = c.req.method === "HEAD"; // Link previews, not a download
+	const rejected = isHead
+		? null
+		: await countDownload(c, bucket, shareId, shareMetadata, version);
 	if (rejected) return rejected;
 
-	const file = await bucket.get(target);
+	const file = isHead ? info : await bucket.get(target);
 	if (!file) {
 		throw new HTTPException(404, {
 			message: "Shared file not found",
@@ -260,7 +258,7 @@ async function serveShare(
 		`attachment; filename="${encodeURIComponent(fileName)}"`,
 	);
 
-	return new Response(file.body, {
+	return new Response("body" in file ? (file as R2ObjectBody).body : null, {
 		headers,
 	});
 }

@@ -82,7 +82,9 @@ export default defineComponent({
 		row: null,
 		deleteFolderContents: [],
 		deleteModal: false,
-		deleteRequest: 0,
+		// Bucket of `row`, the route can change while a popup is open
+		bucket: null,
+		request: 0,
 		renameModal: false,
 		updateMetadataModal: false,
 		deleteFolderInnerFilesCount: null,
@@ -95,19 +97,20 @@ export default defineComponent({
 	methods: {
 		deleteObject: async function (row) {
 			this.reset();
-			const request = this.deleteRequest;
+			const request = this.request;
 			const bucket = this.selectedBucket;
+			this.bucket = bucket;
 			this.deleteModal = true;
 			this.row = row;
 			if (row.type !== "folder") return;
 			try {
 				const contents = await apiHandler.listFolder(bucket, row.key);
 				// Closed or opened for something else in the meantime
-				if (request !== this.deleteRequest) return;
+				if (request !== this.request) return;
 				this.deleteFolderContents = contents;
 				this.deleteFolderInnerFilesCount = contents.length;
 			} catch (error) {
-				if (request !== this.deleteRequest) return;
+				if (request !== this.request) return;
 				this.reset();
 				this.q.notify({
 					type: "negative",
@@ -117,13 +120,34 @@ export default defineComponent({
 		},
 		renameObject: async function (row) {
 			this.renameModal = true;
+			this.bucket = this.selectedBucket;
 			this.row = row;
-			// console.log(row)
-			this.renameInput = row.name;
+			// `name` can be a path in search results, favorites and recent files
+			this.renameInput = row.key.split("/").pop();
 		},
 		updateMetadataObject: async function (row) {
+			this.reset();
+			const request = this.request;
 			this.updateMetadataModal = true;
+			this.bucket = this.selectedBucket;
 			this.row = row;
+			this.loading = true;
+			try {
+				// Not every listing includes the metadata, and saving replaces it
+				const current = await apiHandler.headFile(this.bucket, row.key);
+				if (request !== this.request) return;
+				this.fillMetadata(current);
+				this.loading = false;
+			} catch (error) {
+				if (request !== this.request) return;
+				this.reset();
+				this.q.notify({
+					type: "negative",
+					message: `Could not load the metadata: ${error.message}`,
+				});
+			}
+		},
+		fillMetadata: function (row) {
 			if (row.httpMetadata) {
 				this.updateHttpMetadata = Object.entries(row.httpMetadata).map(
 					([key, value]) => {
@@ -274,7 +298,7 @@ export default defineComponent({
 			this.loading = true;
 			const renamed = await this.transferFile(
 				apiHandler.renameObject,
-				this.selectedBucket,
+				this.bucket,
 				this.row.key,
 				this.row.key
 					.split("/")
@@ -297,7 +321,7 @@ export default defineComponent({
 		updateConfirm: async function () {
 			this.loading = true;
 			await apiHandler.updateMetadata(
-				this.selectedBucket,
+				this.bucket,
 				this.row.key,
 				this.updateCustomMetadata.reduce(
 					(a, v) => ({ ...a, [v.key]: v.value }),
@@ -319,9 +343,8 @@ export default defineComponent({
 			});
 		},
 		deleteConfirm: async function () {
-			// Closing the popup resets the properties, and the user can navigate to
-			// another bucket while this runs
-			const bucket = this.selectedBucket;
+			// Closing the popup resets the properties
+			const bucket = this.bucket;
 			const row = this.row;
 			const folder = row.type === "folder";
 			if (folder && this.deleteFolderInnerFilesCount === null) return;
@@ -363,7 +386,7 @@ export default defineComponent({
 			this.$bus.emit("fetchFiles");
 		},
 		reset: function () {
-			this.deleteRequest++;
+			this.request++;
 			this.loading = false;
 			this.deleteModal = false;
 			this.renameModal = false;
@@ -372,6 +395,7 @@ export default defineComponent({
 			this.updateCustomMetadata = [];
 			this.updateHttpMetadata = [];
 			this.row = null;
+			this.bucket = null;
 			this.deleteFolderInnerFilesCount = null;
 			this.deleteFolderContents = [];
 		},
@@ -385,6 +409,12 @@ export default defineComponent({
 		},
 		open: function () {
 			this.modal = true;
+		},
+	},
+	watch: {
+		// The open popup is about a file that is no longer on screen
+		selectedBucket: function () {
+			this.reset();
 		},
 	},
 	computed: {

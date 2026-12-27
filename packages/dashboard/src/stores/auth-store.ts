@@ -28,7 +28,6 @@ export const useAuthStore = defineStore("auth", {
 			}
 			const target = form.remind ? localStorage : sessionStorage;
 			target.setItem(SESSION_KEY, token);
-			setUploadUser(useMainStore().auth?.username);
 		},
 		async CheckLoginInStorage(router: Router, q: typeof feedback) {
 			const token =
@@ -37,8 +36,9 @@ export const useAuthStore = defineStore("auth", {
 			if (!token) return false;
 			api.defaults.headers.common.Authorization = `Basic ${token}`;
 			const authed = await useMainStore().loadServerConfigs(router, q, true);
-			if (!authed) clearSession();
-			else setUploadUser(useMainStore().auth?.username);
+			// `undefined` means rejected credentials. Keep the session when the server
+			// is just unavailable
+			if (authed === undefined) clearSession();
 			return !!authed;
 		},
 		async LogOut(router: Router) {
