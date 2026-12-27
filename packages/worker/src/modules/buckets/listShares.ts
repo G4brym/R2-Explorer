@@ -9,6 +9,7 @@ export class ListShares extends OpenAPIRoute {
 		tags: ["Buckets"],
 		summary: "List all active shares in bucket",
 		request: {
+			query: z.object({ cursor: z.string().optional() }),
 			params: z.object({
 				bucket: z.string(),
 			}),
@@ -54,6 +55,8 @@ export class ListShares extends OpenAPIRoute {
 
 		// List all share metadata files
 		const sharesList = await bucket.list({
+			limit: 25,
+			cursor: data.query.cursor,
 			prefix: ".r2-explorer/sharable-links/",
 		});
 
@@ -89,6 +92,9 @@ export class ListShares extends OpenAPIRoute {
 			});
 		}
 
-		return c.json({ shares });
+		return c.json({
+			shares,
+			cursor: sharesList.truncated ? sharesList.cursor : null,
+		});
 	}
 }

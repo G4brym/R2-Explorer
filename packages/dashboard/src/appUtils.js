@@ -401,10 +401,15 @@ export const apiHandler = {
 		return [...contentFolders, ...contentFiles];
 	},
 	createShareLink: (bucket, key, options) => {
-		return api.post(`/buckets/${bucket}/${encode(key)}/share`, options);
+		return api.post(
+			`/buckets/${bucket}/${btoa(unescape(encodeURIComponent(key)))
+				.replaceAll("/", "_")
+				.replaceAll("+", "-")}/share`,
+			options,
+		);
 	},
-	listShares: (bucket) => {
-		return api.get(`/buckets/${bucket}/shares`);
+	listShares: (bucket, cursor) => {
+		return api.get(`/buckets/${bucket}/shares`, { params: { cursor } });
 	},
 	deleteShareLink: (bucket, shareId) => {
 		return api.delete(`/buckets/${bucket}/share/${shareId}`);

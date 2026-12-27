@@ -56,7 +56,7 @@ describe("FileContextMenu", () => {
 		expect(text).toContain("Download ZIP");
 		expect(text).not.toContain("Rename");
 		expect(text).not.toContain("Update Metadata");
-		expect(text).not.toContain("Create Share Link");
+		expect(text).toContain("Create Share Link");
 	});
 
 	it("shows Copy Public URL when bucket has publicUrl", async () => {

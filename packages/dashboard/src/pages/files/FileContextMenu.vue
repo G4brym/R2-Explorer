@@ -17,7 +17,7 @@
       <q-item-section>Update Metadata</q-item-section>
     </q-item>
     <q-separator />
-    <q-item clickable v-close-popup @click="createShareLink" v-if="prop.row.type === 'file'">
+    <q-item clickable v-close-popup @click="createShareLink" v-if="!prop.row.key.startsWith('.r2-explorer/')">
       <q-item-section>
         <q-item-label>Create Share Link</q-item-label>
         <q-item-label caption>Public link with optional password</q-item-label>

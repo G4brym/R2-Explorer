@@ -54,7 +54,7 @@ describe("Share Links Endpoints", () => {
 			};
 
 			expect(body.shareId).toBeDefined();
-			expect(body.shareId).toHaveLength(10);
+			expect(body.shareId).toHaveLength(32);
 			expect(body.shareUrl).toContain(`/share/${body.shareId}`);
 			expect(body.expiresAt).toBeUndefined();
 
@@ -315,7 +315,7 @@ describe("Share Links Endpoints", () => {
 			expect(response3.status).toBe(403); // Limit reached
 		});
 
-		it.skip("should require password for protected shares", async () => {
+		it("should require password for protected shares", async () => {
 			// Create password-protected share
 			const encodedKey = btoa(testFileName);
 			const password = "secret123";
@@ -362,6 +362,7 @@ describe("Share Links Endpoints", () => {
 				createExecutionContext(),
 			);
 			expect(correctPasswordResponse.status).toBe(200);
+            await correctPasswordResponse.text();
 		});
 	});
 

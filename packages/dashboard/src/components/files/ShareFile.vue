@@ -1,20 +1,20 @@
 <template>
   <!-- Share Link Create Dialog -->
   <q-dialog v-model="createShareModal" @hide="resetCreate">
-    <q-card style="min-width: 500px;">
+    <q-card style="width:500px;max-width:95vw;">
       <q-card-section class="row items-center">
         <q-avatar icon="share" color="blue" text-color="white" />
-        <span class="q-ml-sm text-h6">Share File</span>
+        <span class="q-ml-sm text-h6">{{editing?'Edit share':row?.type==='folder'?'Share folder':'Share File'}}</span>
       </q-card-section>
 
       <q-card-section v-if="row">
-        <div class="text-subtitle2 q-mb-sm">File: <code>{{ row.name }}</code></div>
+        <div class="text-subtitle2 q-mb-sm"><div v-if="row.type==='folder'">All current and future files under this path will be public to link holders.</div>Path: <code>{{ row.name }}</code></div>
         
         <q-input
           v-model.number="expiresInHours"
           type="number"
           label="Expires in (hours, 0 = never)"
-          hint="Leave as 0 for permanent link"
+          :hint="editing?'Blank keeps current expiry; 0 removes it':'Leave as 0 for permanent link'"
           min="0"
           class="q-mb-md"
         />
@@ -23,10 +23,11 @@
           v-model="password"
           type="password"
           label="Password (optional)"
-          hint="Leave empty for no password protection"
+          :hint="editing?'Leave empty to keep password':'Leave empty for no password protection'"
           class="q-mb-md"
         />
 
+        <q-checkbox v-if="editing && !password" v-model="removePassword" label="Remove password" />
         <q-input
           v-model.number="maxDownloads"
           type="number"
@@ -69,7 +70,7 @@
         <q-btn
           v-if="!shareUrl"
           flat
-          label="Create Link"
+          :label="editing?'Save changes':'Create Link'"
           color="blue"
           :loading="loading"
           @click="createShare"
@@ -80,7 +81,7 @@
 
   <!-- Manage Shares Dialog -->
   <q-dialog v-model="manageSharesModal" @hide="resetManage">
-    <q-card style="min-width: 600px;">
+    <q-card style="width:960px;max-width:95vw;">
       <q-card-section class="row items-center">
         <q-avatar icon="link" color="blue" text-color="white" />
         <span class="q-ml-sm text-h6">Manage Share Links</span>
@@ -89,6 +90,7 @@
       </q-card-section>
 
       <q-card-section>
+        <div>{{shares.length}} loaded · {{shares.reduce((sum,s)=>sum+s.currentDownloads,0)}} downloads</div>
         <q-table
           :rows="shares"
           :columns="shareColumns"
@@ -144,6 +146,7 @@
 
           <template v-slot:body-cell-actions="props">
             <q-td :props="props">
+              <q-btn flat round dense icon="edit" aria-label="Edit share" @click="editShare(props.row)" />
               <q-btn
                 flat
                 round
@@ -157,6 +160,7 @@
             </q-td>
           </template>
         </q-table>
+        <q-btn v-if="cursor" flat label="Load more shares" :loading="loadingShares" @click="loadShares(cursor)"/>
       </q-card-section>
     </q-card>
   </q-dialog>
@@ -182,6 +186,9 @@ export default defineComponent({
 		shareId: "",
 		expiresAt: null,
 		shares: [],
+		editing: null,
+		removePassword: false,
+		cursor: null,
 		shareColumns: [
 			{
 				name: "key",
@@ -233,11 +240,23 @@ export default defineComponent({
 			this.manageSharesModal = true;
 			await this.loadShares();
 		},
-		loadShares: async function () {
+		editShare(row) {
+			this.editing = row.shareId;
+			this.maxDownloads = row.maxDownloads || 0;
+			this.expiresInHours = null;
+			this.openCreateShare({ ...row, name: row.key });
+		},
+		loadShares: async function (cursor) {
 			this.loadingShares = true;
 			try {
-				const response = await apiHandler.listShares(this.selectedBucket);
-				this.shares = response.data.shares;
+				const response = await apiHandler.listShares(
+					this.selectedBucket,
+					cursor,
+				);
+				this.cursor = response.data.cursor;
+				this.shares = cursor
+					? [...this.shares, ...response.data.shares]
+					: response.data.shares;
 			} catch (error) {
 				this.q.notify({
 					type: "negative",
@@ -252,8 +271,15 @@ export default defineComponent({
 			this.loading = true;
 			try {
 				const options = {};
+				if (this.editing) {
+					options.shareId = this.editing;
+					if (this.removePassword) options.password = "";
+				}
 
-				if (this.expiresInHours > 0) {
+				if (
+					this.expiresInHours > 0 ||
+					(this.editing && this.expiresInHours === 0)
+				) {
 					options.expiresIn = this.expiresInHours * 3600; // Convert hours to seconds
 				}
 
@@ -271,6 +297,11 @@ export default defineComponent({
 					options,
 				);
 
+				if (this.editing) {
+					this.createShareModal = false;
+					await this.loadShares();
+					return;
+				}
 				this.shareUrl = response.data.shareUrl;
 				this.shareId = response.data.shareId;
 				this.expiresAt = response.data.expiresAt;
@@ -337,6 +368,8 @@ export default defineComponent({
 			this.shareUrl = "";
 			this.shareId = "";
 			this.expiresAt = null;
+			this.editing = null;
+			this.removePassword = false;
 			this.row = null;
 		},
 		resetManage: function () {

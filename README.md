@@ -145,3 +145,7 @@ await indexBucket(env.EXPLORER_INDEX, env.MY_BUCKET, 'MY_BUCKET');
 ```
 
 Each invocation processes up to 500 objects and returns whether more pages remain. The next cycle starts automatically after the last page. Index results may lag; deletes disappear after a full pass. The index stores names, sizes and dates, not object bodies. Internal `.r2-explorer/` objects are excluded.
+
+### Sharing files and folders
+
+Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private: share metadata lives in `.r2-explorer/`.

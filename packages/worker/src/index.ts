@@ -18,7 +18,7 @@ import { CreateShareLink } from "./modules/buckets/createShareLink";
 import { DeleteObject } from "./modules/buckets/deleteObject";
 import { DeleteShareLink } from "./modules/buckets/deleteShareLink";
 import { GetObject } from "./modules/buckets/getObject";
-import { GetShareLink } from "./modules/buckets/getShareLink";
+import { GetShareLink, postShare } from "./modules/buckets/getShareLink";
 import { HeadObject } from "./modules/buckets/headObject";
 import { ListObjects } from "./modules/buckets/listObjects";
 import { ListShares } from "./modules/buckets/listShares";
@@ -153,6 +153,7 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 
 	// Public share access (no authentication required)
 	openapi.get("/share/:shareId", GetShareLink);
+	app.post("/share/:shareId", postShare);
 
 	openapi.get("/", dashboardIndex);
 	openapi.get("*", dashboardRedirect);

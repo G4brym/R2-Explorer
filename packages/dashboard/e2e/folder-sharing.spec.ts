@@ -1,0 +1,33 @@
+import { test, expect } from "@playwright/test";
+import { BUCKET, uploadFile, deleteObject, cleanupPrefix } from "./helpers";
+test("shares a virtual folder, edits its limit and counts downloads", async ({
+	page,
+	request,
+}) => {
+	const key = "ab?/nested/a&b.txt";
+	await uploadFile(request, key, "shared");
+	try {
+		await page.goto(`/${BUCKET}/files`);
+		await page.locator(".q-table").getByText("ab?/").click({ button: "right" });
+		await page.getByText("Create Share Link").click();
+		await page.getByRole("button", { name: "Create Link" }).click();
+		await expect(page.getByText("Share Link Created!", {exact:true})).toBeVisible();
+		const url = await page.locator(".q-dialog input[readonly]").inputValue();
+		await page.getByRole("button", { name: "Close" }).click();
+		await page.getByRole("button", { name: "Manage Shares" }).click();
+		await page.getByRole("button", { name: "Edit share" }).first().click();
+		await page.locator(".q-dialog input[type=number]").last().fill("1");
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await expect(page.getByText("/ 1", { exact: true })).toBeVisible();
+		await page.goto(url);
+		const link = page.getByRole("link", { name: "nested/a&b.txt" });
+		await expect(link).toBeVisible();
+		const download = page.waitForEvent("download");
+		await link.click();
+		expect((await download).suggestedFilename()).toBe("a&b.txt");
+		expect((await request.get(url)).status()).toBe(403);
+	} finally {
+		await deleteObject(request, key);
+		await cleanupPrefix(request, ".r2-explorer/sharable-links/");
+	}
+});
