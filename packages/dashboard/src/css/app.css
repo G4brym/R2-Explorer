@@ -1297,3 +1297,19 @@ svg.lucide:not(.file-icon) {
 	text-align: left;
 	padding-left: 18px;
 }
+
+.markdown :is(ul, ol) {
+	padding-left: 22px;
+	margin: 8px 0;
+	list-style: disc;
+}
+.markdown ol {
+	list-style: decimal;
+}
+.markdown :is(h1, h2, h3, h4, p, pre, blockquote) {
+	margin: 10px 0;
+}
+.markdown blockquote {
+	padding-left: 12px;
+	border-left: 3px solid var(--border);
+}

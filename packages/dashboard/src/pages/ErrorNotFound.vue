@@ -1,31 +1,9 @@
 <template>
-  <div class="fullscreen bg-blue text-white text-center p-4 flex flex-center">
+  <main class="min-h-dvh grid place-items-center p-6 text-center">
     <div>
-      <div style="font-size: 30vh">
-        404
-      </div>
-
-      <div class="text-h2" style="opacity:.4">
-        Oops. Nothing here...
-      </div>
-
-      <UiAction
-        class="mt-8"
-        color="white"
-        text-color="blue"
-        unelevated
-        to="/"
-        label="Go Home"
-        no-caps
-      />
+      <h1 style="font-size: clamp(72px, 24vw, 180px)">404</h1>
+      <p class="muted mb-6">This page doesn't exist.</p>
+      <UiAction to="/" label="Go Home"/>
     </div>
-  </div>
+  </main>
 </template>
-
-<script>
-import { defineComponent } from "vue";
-
-export default defineComponent({
-	name: "ErrorNotFound",
-});
-</script>

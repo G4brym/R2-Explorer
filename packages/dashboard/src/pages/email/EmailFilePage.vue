@@ -1,90 +1,38 @@
 <template>
-  <template v-if="this.file">
-  <div>
-    <article class="card">
-      <section class="section " vertical>
-          <div unelevated>
-            <UiAction push icon="arrow_back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}">
-              <span class="sr-only">Back</span>
-            </UiAction>
-
-
-
-
-
-
-            <template v-if="fileHead">
-              <UiAction push icon="mark_email_unread" aria-label="Mark email as unread" @click="markAsUnread" v-if="fileHead.customMetadata.read === 'true'">
-                <span class="sr-only">Mark email as unread</span>
-              </UiAction>
-              <UiAction push icon="mark_email_read" aria-label="Mark email as read" @click="markAsRead" v-else>
-                <span class="sr-only">Mark email as read</span>
-              </UiAction>
-            </template>
-          </div>
-      </section>
-
-      <section class="section" vertical>
-        <h5 class="font-18 my-0">{{ file.subject }}</h5>
-      </section>
-
-      <section horizontal class="section px-2">
-        <div class="d-flex row">
-          <UiIcon name="account_circle" size="xl" class="mr-2"/>
-          <div class="d-flex column">
-            <span>{{ file.from.name }} <small class="text-muted">&lt;{{ file.from.address }}></small></span>
-            <span>to {{ file.to[0].address }}</span>
-          </div>
-        </div>
-
-        <div class="ml-auto">
-          <small class="">{{ file.date }} ({{timeSince(new Date(file.date))}})</small>
-        </div>
-      </section>
-
-      <footer class="actions" vertical>
-        <div class="overflow-auto d-block email-wrapper">
-          <iframe v-if="srcdoc" frameborder="0" scrolling="no" class="w-100 d-block" @load="contentFinishedLoading"
-                  ref="renderWindow"
-                  id="renderWindow"
-                  :srcdoc="srcdoc"
-                  sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
-                  csp="script-src 'none'"
-          />
-          <div v-else style="white-space:pre-wrap" v-text="file.text"></div>
-        </div>
-      </footer>
-
-
-      <footer class="actions" vertical v-if="attachments.length > 0">
-        <hr/>
-        <h6 class="my-4">Attachments</h6>
-
-        <div class="row attachments">
-            <div v-for="attachment of file.attachments" class="col-md-4 col-sm-12" :key="attachment.filename">
-
-              <article class="card">
-                <section class="section p-2 flex" style="align-items: center">
-                  <UiIcon name="description" size="md" color="blue" class="mr-2"/>
-                  {{ attachment.filename }}
-                  <UiAction color="white" text-color="black" icon="download" class="mr-0 ml-auto" @click="downloadAtt(attachment)" />
-                </section>
-              </article>
-
-            </div>
-        </div>
-      </footer>
-    </article>
-
-  </div>
-  </template>
-
-    <template v-else>
-      <div class="text-center my-6">
-        <div class="skeleton"/>
+  <section class="browser email">
+    <template v-if="file">
+      <div class="flex gap-2 mb-5">
+        <UiAction round icon="arrow_back" aria-label="Back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}"/>
+        <template v-if="fileHead">
+          <UiAction v-if="fileHead.customMetadata.read === 'true'" round icon="mark_email_unread" aria-label="Mark email as unread" @click="markAsUnread"/>
+          <UiAction v-else round icon="mark_email_read" aria-label="Mark email as read" @click="markAsRead"/>
+        </template>
       </div>
+      <h1 class="break-words">{{ file.subject }}</h1>
+      <header class="email-meta">
+        <div class="min-w-0 break-words">
+          <div><strong>{{ file.from.name }}</strong> <span class="muted">&lt;{{ file.from.address }}&gt;</span></div>
+          <div class="muted">to {{ file.to[0]?.address }}</div>
+        </div>
+        <time class="muted" :datetime="file.date">{{ new Date(file.date).toLocaleString() }}</time>
+      </header>
+      <iframe v-if="srcdoc" ref="renderWindow" title="Email content" scrolling="no" @load="contentFinishedLoading"
+              :srcdoc="srcdoc"
+              sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
+              csp="script-src 'none'"/>
+      <div v-else class="whitespace-pre-wrap" v-text="file.text"></div>
+      <section v-if="attachments.length" class="mt-6">
+        <h2 class="mb-3">Attachments</h2>
+        <div class="attachments">
+          <div v-for="attachment of attachments" :key="attachment.filename">
+            <UiIcon name="description"/><span class="truncate grow" :title="attachment.filename">{{ attachment.filename }}</span>
+            <UiAction round icon="download" :aria-label="`Download ${attachment.filename}`" @click="downloadAtt(attachment)"/>
+          </div>
+        </div>
+      </section>
     </template>
-
+    <div v-else class="skeleton"/>
+  </section>
 </template>
 
 <script>
@@ -92,7 +40,7 @@ import { api } from "boot/axios";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
-import { apiHandler, decode, encode, timeSince } from "../../appUtils";
+import { apiHandler, decode, encode } from "../../appUtils";
 
 export default defineComponent({
 	name: "EmailFolderPage",
@@ -102,6 +50,7 @@ export default defineComponent({
 		fileHead: null,
 		timeInterval: null,
 		attachments: [],
+		objectUrls: [],
 	}),
 	computed: {
 		selectedBucket: function () {
@@ -127,7 +76,6 @@ export default defineComponent({
 		},
 	},
 	methods: {
-		timeSince,
 		contentFinishedLoading() {
 			clearInterval(this.timeInterval);
 			this.timeInterval = null;
@@ -144,15 +92,11 @@ export default defineComponent({
 		},
 
 		fetchEmail: async function () {
-			const fileName = decode(this.selectedFile);
-
 			const fileData = await apiHandler.downloadFile(
 				this.selectedBucket,
 				this.filePath,
 				{},
 			);
-
-			const filename = fileName.split(".json")[0];
 
 			this.file = fileData.data;
 			let htmlContent = fileData.data.html;
@@ -167,7 +111,6 @@ export default defineComponent({
 				// Inject attachment url and replace in html to point to correct path
 				for (const att of fileData.data.attachments) {
 					att.display = true;
-					att.downloadUrl = `${this.mainStore.serverUrl}/api/buckets/${this.selectedBucket}/${encode(`.r2-explorer/emails/${this.selectedFolder}/${filename}/${att.filename}`)}`;
 
 					let contentId = att.contentId;
 					if (contentId) {
@@ -177,11 +120,15 @@ export default defineComponent({
 
 						const matchString = `cid:${contentId}`;
 						if (htmlContent.includes(matchString)) {
-							htmlContent = htmlContent.replaceAll(
-								`cid:${contentId}`,
-								att.downloadUrl,
-							);
-							att.display = false;
+							// Requests need the session header, so images are inlined as blobs
+							try {
+								const url = await this.attachmentUrl(att);
+								this.objectUrls.push(url);
+								htmlContent = htmlContent.replaceAll(matchString, url);
+								att.display = false;
+							} catch {
+								// Keep it in the attachment list
+							}
 						}
 					}
 				}
@@ -189,7 +136,9 @@ export default defineComponent({
 				this.srcdoc = htmlContent;
 			}
 
-			this.attachments = fileData.data.attachments.filter((obj) => obj.display);
+			this.attachments = (fileData.data.attachments || []).filter(
+				(obj) => obj.display !== false,
+			);
 
 			apiHandler
 				.headFile(this.selectedBucket, this.filePath)
@@ -252,17 +201,36 @@ export default defineComponent({
 				timeout: 2500, // we will timeout it in 2.5s
 			});
 		},
-		downloadAtt: (attachment) => {
-			// return
-			const link = document.createElement("a");
-			link.download = attachment.filename;
-
-			link.href = attachment.downloadUrl;
-
-			document.body.appendChild(link);
-			link.click();
-			document.body.removeChild(link);
+		attachmentUrl: async function (attachment) {
+			const folder = this.filePath.replace(/\.json$/, "");
+			const { data } = await apiHandler.downloadFile(
+				this.selectedBucket,
+				`${folder}/${attachment.filename}`,
+				{ downloadType: "blob" },
+			);
+			return URL.createObjectURL(
+				new Blob([data], { type: attachment.mimeType }),
+			);
 		},
+		downloadAtt: async function (attachment) {
+			try {
+				const url = await this.attachmentUrl(attachment);
+				const link = document.createElement("a");
+				link.download = attachment.filename;
+				link.href = url;
+				link.click();
+				setTimeout(() => URL.revokeObjectURL(url), 60000);
+			} catch {
+				this.q.notify({
+					message: "Cannot download attachment",
+					type: "negative",
+				});
+			}
+		},
+	},
+	beforeUnmount() {
+		clearInterval(this.timeInterval);
+		for (const url of this.objectUrls) URL.revokeObjectURL(url);
 	},
 	created() {
 		this.fetchEmail();
@@ -276,16 +244,32 @@ export default defineComponent({
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 iframe {
   width: 100%;
+  background: #fff;
+  border-radius: 10px;
 }
-
+.email-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
 .attachments {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 10px;
-
-  @media (max-width: 992px) {
-    flex-direction: column;
-  }
+}
+.attachments > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 </style>

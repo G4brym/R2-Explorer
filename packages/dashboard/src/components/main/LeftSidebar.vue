@@ -153,7 +153,9 @@ export default defineComponent({
 	computed: {
 		folder() {
 			const path = this.$route.params.folder;
-			return path && path !== ROOT_FOLDER ? decode(path) : "";
+			return this.selectedApp === "files" && path && path !== ROOT_FOLDER
+				? decode(path)
+				: "";
 		},
 		selectedBucket: function () {
 			return this.$route.params.bucket;

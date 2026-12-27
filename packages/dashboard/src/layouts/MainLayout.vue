@@ -42,7 +42,7 @@ onUnmounted(() => document.removeEventListener("keydown", onKey));
   <aside class="sidebar"><LeftSidebar @navigate="leftDrawerOpen=windowWidth()>=800 && leftDrawerOpen"/></aside>
   <main class="content"><router-view/></main>
   <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button v-for="(icon,view) of {files:Files,favorites:Star,recent:Clock,storage:HardDrive}" :key="view" :class="{current:($route.query.view||'files')===view}" @click="router.push({name:'files-home',params:{bucket:route.params.bucket},query:view==='files'?{}:{view}})"><component :is="icon"/>{{view}}</button>
+    <button v-for="(icon,view) of {files:Files,favorites:Star,recent:Clock,storage:HardDrive}" :key="view" :class="{current:$route.name?.toString().startsWith('files-') && ($route.query.view||'files')===view}" @click="router.push({name:'files-home',params:{bucket:route.params.bucket},query:view==='files'?{}:{view}})"><component :is="icon"/>{{view}}</button>
     <button @click="toggleLeftDrawer"><PanelLeft/>Menu</button>
   </nav>
   <CommandPalette v-model="commands"/>

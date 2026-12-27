@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { seedEmail, cleanupPrefix, BUCKET } from "./helpers";
+import {
+	BUCKET,
+	cleanupPrefix,
+	deleteObject,
+	seedEmail,
+	uploadFile,
+} from "./helpers";
 
 test.describe("Email", () => {
 	test.beforeAll(async ({ request }) => {
@@ -137,5 +143,52 @@ test.describe("Email", () => {
 		await expect(
 			page.locator("td.email-subject", { hasText: "Welcome to E2E Testing" }),
 		).toBeVisible({ timeout: 15_000 });
+	});
+
+	test("renders inline images and downloads attachments", async ({
+		page,
+		request,
+	}) => {
+		const png = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+			"base64",
+		);
+		const folder = ".r2-explorer/emails/inbox/attachments-e2e";
+		await seedEmail(request, "attachments-e2e", {
+			subject: "With files",
+			fromName: "Alice",
+			fromAddress: "alice@example.com",
+			html: '<p>Inline</p><img src="cid:logo">',
+			attachments: [
+				{ filename: "logo.png", mimeType: "image/png", contentId: "<logo>" },
+				{ filename: "Relatório?.txt", mimeType: "text/plain" },
+			],
+		});
+		await uploadFile(request, `${folder}/logo.png`, png);
+		await uploadFile(request, `${folder}/Relatório?.txt`, "attached bytes");
+		try {
+			await page.goto(`/${BUCKET}/email`);
+			await page.locator("td.email-subject", { hasText: "With files" }).click();
+			const image = page.frameLocator("iframe").locator("img");
+			await expect
+				.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+				.toBe(1);
+			const buttons = page.getByRole("button", { name: /^Download / });
+			await expect(buttons).toHaveCount(1);
+			const download = page.waitForEvent("download");
+			await buttons.click();
+			const stream = await (await download).createReadStream();
+			const chunks: Buffer[] = [];
+			for await (const chunk of stream) chunks.push(chunk as Buffer);
+			expect(Buffer.concat(chunks).toString()).toBe("attached bytes");
+			await expect(page.locator(".notice")).toHaveCount(0);
+		} finally {
+			for (const key of [
+				`${folder}.json`,
+				`${folder}/logo.png`,
+				`${folder}/Relatório?.txt`,
+			])
+				await deleteObject(request, key);
+		}
 	});
 });

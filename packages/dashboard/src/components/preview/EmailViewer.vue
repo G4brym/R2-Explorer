@@ -1,59 +1,26 @@
 <template>
-  <template v-if="emailData">
-
-    <h5 class="font-18">{{ emailData.subject }}</h5>
-
+  <div v-if="failed" role="alert">Cannot read this email.</div>
+  <div v-else-if="!emailData" class="skeleton"/>
+  <div v-else class="space-y-4 break-words">
+    <h2>{{ emailData.subject }}</h2>
+    <div class="muted">
+      <div>From: {{ emailData.from?.name }} &lt;{{ emailData.from?.address }}&gt;</div>
+      <div>To: {{ (emailData.to || []).map((to) => `${to.name} <${to.address}>`.trim()).join(", ") }}</div>
+      <div v-if="emailData.date">{{ new Date(emailData.date).toLocaleString() }}</div>
+    </div>
     <hr/>
-
-    <div class="d-flex align-items-start mb-2 mt-1">
-      <div class="w-100">
-        <small class="float-end">{{ emailData.date }}</small>
-        <small class="text-muted">From: {{ emailData.from?.name }} &lt;{{ emailData.from?.address }}&gt;</small>
-      </div>
-
-    </div>
-    <div class="w-100">
-        <small class="text-muted">To:
-          <template v-for="recipient of emailData.to">
-            {{ recipient.name }} &lt;{{ recipient.address }}&gt;&semi;
-          </template>
-        </small>
-    </div>
-
-
-    <h5 class="mb-3" v-if="!emailData.html && !emailData.text">This email has no HTML or text content</h5>
-
-    <template v-if="emailData.html">
-      <br/>
-      <div class="overflow-auto" style="white-space:pre-wrap" v-text="emailData.htmlAsText"></div>
-      <hr/>
+    <p v-if="!emailData.html && !emailData.text">This email has no HTML or text content</p>
+    <div v-if="emailData.html" class="whitespace-pre-wrap" v-text="emailData.htmlAsText"></div>
+    <details v-if="emailData.text" :open="!emailData.html">
+      <summary>Text</summary>
+      <div class="mt-3 whitespace-pre-wrap" v-text="emailData.text"></div>
+    </details>
+    <template v-if="emailData.attachments?.length">
+      <h3>This email has {{ emailData.attachments.length }} attachment(s):</h3>
+      <div v-for="attachment of emailData.attachments" :key="attachment.filename" class="muted">{{ attachment.filename }}</div>
     </template>
-
-    <template v-if="emailData.text">
-      <details :open="emailData.html ? undefined : 'open'">
-        <summary>Text</summary>
-        <br/>
-        <div class="overflow-auto" style="white-space:pre-wrap" v-text="emailData.text"></div>
-      </details>
-      <hr/>
-    </template>
-
-    <template v-if="emailData.attachments?.length > 0">
-      <h5 class="mb-3">This email has {{ emailData.attachments.length }} attachment(s):</h5>
-      <div class="w-100" v-for="attachment of emailData.attachments" :key="attachment.filename">
-        <small class="text-muted">{{ attachment.filename }}</small>
-      </div>
-    </template>
-
-  </template>
-
-  <template v-else>
-    <div class="text-center">
-      <div class="lds-dual-ring"></div>
-    </div>
-  </template>
+  </div>
 </template>
-
 
 <script>
 import { convert } from "html-to-text";
@@ -63,19 +30,20 @@ export default {
 	props: ["filedata"],
 	data: () => ({
 		emailData: null,
+		failed: false,
 	}),
 	methods: {
 		async parseEmail() {
 			try {
-				const parser = new PostalMime.default();
+				const parser = new PostalMime();
 				const parsedEmail = await parser.parse(this.filedata);
 
+				if (parsedEmail.html)
+					parsedEmail.htmlAsText = convert(parsedEmail.html, {});
 				this.emailData = parsedEmail;
-				if (parsedEmail.html) {
-					this.emailData.htmlAsText = convert(parsedEmail.html, {});
-				}
 			} catch (error) {
 				console.error("Error parsing email data:", error);
+				this.failed = true;
 			}
 		},
 	},

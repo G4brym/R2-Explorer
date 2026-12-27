@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { test, expect } from "@playwright/test";
 import { uploadFile, deleteObject, BUCKET } from "./helpers";
 
@@ -191,4 +192,28 @@ test.describe("File editing", () => {
 			timeout: 5_000,
 		});
 	});
+});
+
+test("previews email files and compressed logs", async ({ page, request }) => {
+	const email = "e2e-message.eml";
+	const logs = "e2e-events.log.gz";
+	await uploadFile(
+		request,
+		email,
+		"From: Alex <alex@example.com>\r\nTo: team@example.com\r\nSubject: Hello team\r\nContent-Type: text/plain\r\n\r\nMessage body text",
+	);
+	await uploadFile(request, logs, gzipSync('{"event":"started"}\nplain line'));
+	try {
+		await page.goto(`/${BUCKET}/files`);
+		await page.locator(".file-table").getByText(email).dblclick();
+		await expect(page.locator(".sheet")).toContainText("Hello team");
+		await expect(page.locator(".sheet")).toContainText("Message body text");
+		await page.keyboard.press("Escape");
+		await page.locator(".file-table").getByText(logs).dblclick();
+		await expect(page.locator(".sheet")).toContainText('"event": "started"');
+		await expect(page.locator(".sheet")).toContainText("plain line");
+	} finally {
+		await deleteObject(request, email);
+		await deleteObject(request, logs);
+	}
 });
