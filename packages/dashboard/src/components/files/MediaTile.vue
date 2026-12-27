@@ -2,12 +2,13 @@
   <div ref="tile" class="media-tile flex flex-center">
     <img v-if="url && !video" :src="url" alt="" @error="release" />
     <video v-else-if="url" muted playsinline preload="metadata" :src="url+'#t=0.1'" @error="release" />
-    <q-icon v-else :name="row.icon" :color="row.color" size="54px" />
+    <FileIcon v-else :name="row.name" :folder="row.type==='folder'"/>
   </div>
 </template>
 <script setup>
 import { api } from "boot/axios";
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import FileIcon from "./FileIcon.vue";
 const props = defineProps({ bucket: String, row: Object });
 const tile = ref(null);
 const url = ref("");

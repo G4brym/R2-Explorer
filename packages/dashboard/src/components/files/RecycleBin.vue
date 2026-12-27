@@ -1,21 +1,22 @@
 <template>
-  <q-btn flat round icon="restore_from_trash" aria-label="Recycle bin" @click="load()" />
-  <q-dialog v-model="open"><q-card style="width:600px;max-width:95vw">
-    <q-card-section class="text-h6">Recycle bin</q-card-section>
-    <q-list separator>
-      <q-item v-for="item in items" :key="item.id"><q-item-section style="overflow-wrap:anywhere">{{item.id.slice(37)}}<q-item-label caption>{{new Date(item.deleted).toLocaleString()}}</q-item-label></q-item-section>
-        <q-item-section side><q-btn flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /></q-item-section></q-item>
-    </q-list>
-    <q-card-actions><q-btn v-if="cursor" flat label="More" @click="load(cursor)" :disable="busy"/><q-space/><q-btn flat label="Close" v-close-popup/></q-card-actions>
-  </q-card></q-dialog>
+  <button @click="load()"><Trash2/>Recycle bin</button>
+  <UiModal v-model="open"><article class="card" style="width:600px;max-width:95vw">
+    <section class="section text-h6">Recycle bin</section>
+    <div class="items" separator>
+      <div class="list-item" v-for="item in items" :key="item.id"><span style="overflow-wrap:anywhere">{{item.id.slice(37)}}<span class="item-label">{{new Date(item.deleted).toLocaleString()}}</span></span>
+        <span><UiAction flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /></span></div>
+    </div>
+    <footer class="actions"><UiAction v-if="cursor" flat label="More" @click="load(cursor)" :disable="busy"/><span class="grow"/><UiAction flat label="Close" data-dismiss/></footer>
+  </article></UiModal>
 </template>
 <script setup>
 import { api } from "boot/axios";
-import { useQuasar } from "quasar";
+import { Trash2 } from "lucide-vue-next";
+import { feedback } from "src/lib/feedback";
 import { ref } from "vue";
 const props = defineProps({ bucket: String });
 const emit = defineEmits(["restored"]);
-const q = useQuasar();
+const q = feedback;
 const open = ref(false);
 const items = ref([]);
 const cursor = ref(null);

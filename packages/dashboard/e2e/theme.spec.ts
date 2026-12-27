@@ -9,7 +9,7 @@ test("mobile theme persists and follows system preference", async ({
 	await expect(body).toHaveClass(/body--dark/);
 	for (const name of ["Light", "Dark", "System"]) {
 		await page.getByRole("button", { name: "Appearance" }).click();
-		await page.locator(".q-menu").getByText(name).click();
+		await page.locator(".menu").getByText(name).click();
 		await page.reload();
 		await expect(body).toHaveClass(
 			name === "Light" ? /body--light/ : /body--dark/,

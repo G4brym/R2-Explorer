@@ -106,9 +106,7 @@ test.describe("Email", () => {
 
 		// After opening, the "mark as unread" button should appear
 		// (because the email was auto-marked as read)
-		const unreadBtn = page.locator(
-			'button:has(.q-icon:text-is("mark_email_unread"))',
-		);
+		const unreadBtn = page.locator('button[aria-label="Mark email as unread"]');
 		await expect(unreadBtn).toBeVisible({ timeout: 10_000 });
 
 		// Click "mark as unread"
@@ -116,7 +114,7 @@ test.describe("Email", () => {
 
 		// After marking as unread, the "mark as read" button should appear
 		await expect(
-			page.locator('button:has(.q-icon:text-is("mark_email_read"))'),
+			page.locator('button[aria-label="Mark email as read"]'),
 		).toBeVisible({ timeout: 5_000 });
 	});
 
@@ -130,7 +128,7 @@ test.describe("Email", () => {
 		await page.getByRole("button", { name: "Files" }).click();
 
 		// Should be on the files page
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 
 		// Click Email button to go back
 		await page.getByRole("button", { name: "Email" }).click();

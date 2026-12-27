@@ -16,8 +16,11 @@ test("copies safe public links in three formats", async ({
 			["Copy as Markdown", `[café #1 \\& 2.txt](<${href}>)`],
 			["Copy as HTML", `<a href="${href}">café #1 &amp; 2.txt</a>`],
 		]) {
-			await page.locator(".q-table").getByText(key).click({ button: "right" });
-			await page.locator(".q-menu").getByText(name).click();
+			await page
+				.locator(".file-table")
+				.getByText(key)
+				.click({ button: "right" });
+			await page.locator(".menu").getByText(name).click();
 			await expect
 				.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 				.toBe(value);

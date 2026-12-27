@@ -1,51 +1,51 @@
 <template>
-  <q-card v-if="uploads.items.length > 0" class="upload-panel" data-testid="upload-panel">
-    <q-card-section class="q-py-sm text-subtitle2">
-      Uploads ({{ uploads.items.length }})
-    </q-card-section>
-    <q-separator />
-    <q-list separator class="upload-list">
-      <q-item v-for="item in uploads.items" :key="item.id" data-testid="upload-item">
-        <q-item-section>
-          <q-item-label class="ellipsis" :title="`${item.bucket}/${item.key}`">{{ item.name }}</q-item-label>
-          <q-linear-progress
+  <article class="card upload-panel" v-if="uploads.items.length > 0" data-testid="upload-panel">
+    <section class="section py-2 text-subtitle2">
+      <button class="flex items-center justify-between w-full" :aria-expanded="!collapsed" @click="collapsed=!collapsed">Uploads ({{ uploads.items.length }}) <span>{{collapsed?"Expand":"Minimize"}}</span></button>
+    </section>
+    <hr />
+    <div v-show="!collapsed" separator class="items upload-list">
+      <div class="list-item" v-for="item in uploads.items" :key="item.id" data-testid="upload-item">
+        <span>
+          <span class="item-label ellipsis" :title="`${item.bucket}/${item.key}`">{{ item.name }}</span>
+          <progress max="1"
             :value="progress(item)"
             :color="item.status === 'error' ? 'negative' : 'primary'"
             :aria-label="`Upload progress of ${item.name}`"
-            class="q-my-xs"
+            class="my-1"
           />
-          <q-item-label caption data-testid="upload-status">{{ describe(item) }}</q-item-label>
-          <q-item-label v-if="item.error" caption class="text-negative" role="alert">{{ item.error }}</q-item-label>
-        </q-item-section>
-        <q-item-section side>
+          <span class="item-label" data-testid="upload-status">{{ describe(item) }}</span>
+          <span v-if="item.error" caption class="item-label text-negative" role="alert">{{ item.error }}</span>
+        </span>
+        <span>
           <div class="row no-wrap">
-            <q-btn
+            <UiAction
               v-if="['queued', 'uploading'].includes(item.status)"
               flat round dense icon="pause" title="Pause" aria-label="Pause upload" @click="pause(item)"
             />
-            <q-btn
+            <UiAction
               v-if="item.status === 'paused'"
               flat round dense icon="play_arrow" title="Resume" aria-label="Resume upload" @click="resume(item)"
             />
-            <q-btn
+            <UiAction
               v-if="item.status === 'error'"
               flat round dense icon="refresh" title="Retry" aria-label="Retry upload" @click="resume(item)"
             />
-            <q-btn
+            <UiAction
               v-if="item.status === 'needs-file'"
               flat round dense icon="attach_file" title="Select file to resume" aria-label="Select file to resume"
               @click="selectFile(item)"
             />
-            <q-btn
+            <UiAction
               flat round dense icon="close" title="Cancel" aria-label="Cancel upload"
               :disable="['completing', 'cancelling'].includes(item.status)"
               @click="cancel(item)"
             />
           </div>
-        </q-item-section>
-      </q-item>
-    </q-list>
-  </q-card>
+        </span>
+      </div>
+    </div>
+  </article>
 </template>
 
 <script>
@@ -71,7 +71,7 @@ function formatDuration(seconds) {
 
 export default {
 	name: "UploadPanel",
-	data: () => ({ uploads }),
+	data: () => ({ uploads, collapsed: false }),
 	methods: {
 		attachFile,
 		cancel,
@@ -112,7 +112,7 @@ export default {
   bottom: 16px;
   width: 380px;
   max-width: calc(100vw - 32px);
-  z-index: 2000;
+  z-index: 35;box-shadow:var(--shadow);border:1px solid var(--border);@media(max-width:799px){bottom:84px;}
 }
 
 .upload-list {

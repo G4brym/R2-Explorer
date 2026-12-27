@@ -151,7 +151,10 @@ export const apiHandler = {
 			extra.onDownloadProgress = onDownloadProgress;
 		}
 
-		return api.get(`/buckets/${bucket}/${encode(key)}`, extra);
+		return api.get(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}`,
+			extra,
+		);
 	},
 	headFile: async (bucket, key) => {
 		let prefix = "";
@@ -159,7 +162,9 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.get(`/buckets/${bucket}/${encode(key)}/head`);
+		const resp = await api.get(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}/head`,
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);
@@ -185,10 +190,13 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.post(`/buckets/${bucket}/${encode(key)}`, {
-			customMetadata: customMetadata,
-			httpMetadata: httpMetadata,
-		});
+		const resp = await api.post(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}`,
+			{
+				customMetadata: customMetadata,
+				httpMetadata: httpMetadata,
+			},
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);

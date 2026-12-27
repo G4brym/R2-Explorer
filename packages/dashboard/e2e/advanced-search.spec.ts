@@ -20,7 +20,7 @@ test("search nested files by fragment, extension, size and date", async ({
 		await page.getByLabel("From", { exact: true }).fill("2020-01-01");
 		await page.getByText("Apply filters").click();
 		await expect(page.getByText(keys[0])).toBeVisible();
-		await expect(page.locator(".q-table tbody tr")).toHaveCount(1);
+		await expect(page.locator(".file-table tbody tr")).toHaveCount(1);
 	} finally {
 		for (const key of keys) await deleteObject(request, key);
 	}

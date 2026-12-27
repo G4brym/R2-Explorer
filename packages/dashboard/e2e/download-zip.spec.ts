@@ -26,7 +26,7 @@ async function clickDownloadZip(page: Page) {
 	await expect(row).toBeVisible({ timeout: 10_000 });
 	await row.click({ button: "right" });
 	await page
-		.locator(".q-menu")
+		.locator(".menu")
 		.getByText("Download ZIP", { exact: true })
 		.click();
 }
@@ -105,7 +105,7 @@ test.describe("Download ZIP", () => {
 		});
 		await clickDownloadZip(page);
 		await page.waitForFunction(() => (window as any).pickerCalled);
-		await expect(page.locator(".q-notification")).toHaveCount(0);
+		await expect(page.locator(".notice")).toHaveCount(0);
 	});
 
 	test("reports an error instead of saving a partial archive", async ({

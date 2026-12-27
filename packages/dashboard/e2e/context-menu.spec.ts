@@ -21,7 +21,7 @@ test.describe("Context menu", () => {
 		await page.locator("text=e2e-ctx-file.txt").click({ button: "right" });
 
 		// File context menu should show all file-specific items (scoped to menu)
-		const menu = page.locator(".q-menu");
+		const menu = page.locator(".menu");
 		await expect(menu.getByText("Open")).toBeVisible();
 		await expect(menu.getByText("Download")).toBeVisible();
 		await expect(menu.getByText("Rename")).toBeVisible();
@@ -41,7 +41,7 @@ test.describe("Context menu", () => {
 
 		await page.locator("text=e2e-ctx-folder/").click({ button: "right" });
 
-		const menu = page.locator(".q-menu");
+		const menu = page.locator(".menu");
 
 		// Folder-specific: should have Open and Delete
 		await expect(menu.getByText("Open")).toBeVisible();
@@ -60,7 +60,7 @@ test.describe("Context menu", () => {
 		});
 
 		await page.locator("text=e2e-ctx-file.txt").click({ button: "right" });
-		await page.locator(".q-menu").getByText("Open").click();
+		await page.locator(".menu").getByText("Open").click();
 
 		// File preview should open
 		await expect(page.locator("text=context menu test")).toBeVisible({
@@ -75,7 +75,7 @@ test.describe("Context menu", () => {
 		});
 
 		await page.locator("text=e2e-ctx-folder/").click({ button: "right" });
-		await page.locator(".q-menu").getByText("Open").click();
+		await page.locator(".menu").getByText("Open").click();
 
 		// Should navigate into the folder (URL changes)
 		await expect(page).toHaveURL(/\/files\//, { timeout: 5_000 });

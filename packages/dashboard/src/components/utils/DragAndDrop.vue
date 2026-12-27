@@ -21,18 +21,15 @@
   <input style="display: none" @change="inputFolders" type="file" webkitdirectory name="files[]" ref="foldersUploader"
          multiple/>
 
-  <upload-panel v-if="!mainStore.apiReadonly" />
 </template>
 
 <script>
-import { useQuasar } from "quasar";
 import { ROOT_FOLDER, apiHandler, decode } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
-import UploadPanel from "./UploadPanel.vue";
 import { enqueue, setOnIdle } from "./uploadManager";
 
 export default {
-	components: { UploadPanel },
 	data: () => ({
 		isHover: false,
 		filelist: [], // Store our uploaded files
@@ -65,6 +62,7 @@ export default {
 			this.$refs.foldersUploader.click();
 		},
 		dragover(event) {
+			if (!event.dataTransfer?.types.includes("Files")) return;
 			if (
 				!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder) ||
 				this.isHover === true
@@ -258,53 +256,12 @@ export default {
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };
 </script>
 
-<style lang="scss" scoped>
-.upload-box {
-  //outline: 2px dashed black;
-  .box {
-    display: none;
-  }
-
-  .drop-files {
-    align-items: center;
-    justify-content: center;
-    z-index: -1;
-    display: flex;
-    position: absolute;
-    right: 0;
-    left: 0;
-    bottom: 0;
-    top: 0;
-    flex-direction: column;
-  }
-
-  &.active {
-    outline: 2px dashed black;
-    border-radius: 5px;
-    height: 100%;
-
-    .box {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 50px;
-      border-radius: 5px;
-      background: rgb(255 255 255 / 85%);
-    }
-
-    .drop-files {
-      background: rgb(0 0 0 / 10%);
-      z-index: 10;
-    }
-
-  }
-
-}
+<style scoped>
+.drop-files{display:none}.active .drop-files{position:fixed;inset:12px;z-index:90;pointer-events:none;display:grid;place-items:center;background:color-mix(in srgb,var(--tint) 88%,transparent);border:2px dashed var(--accent);border-radius:16px;color:var(--accent)}
 </style>

@@ -61,10 +61,7 @@ export async function createFolder(
 /**
  * Delete an object from the test bucket.
  */
-export async function deleteObject(
-	request: APIRequestContext,
-	key: string,
-) {
+export async function deleteObject(request: APIRequestContext, key: string) {
 	const encoded = encodeKey(key);
 	await request.post(`${BASE}/api/buckets/${BUCKET}/delete`, {
 		data: { key: encoded },

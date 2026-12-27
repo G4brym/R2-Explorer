@@ -20,7 +20,7 @@ test.describe("File upload", () => {
 
 	test("uploads a file via the Upload Files button", async ({ page }) => {
 		await page.goto(`/${BUCKET}/files`);
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 
 		// The hidden file input is inside DragAndDrop component
 		// Playwright can set files on hidden inputs before they're clicked
@@ -56,7 +56,7 @@ test.describe("File download", () => {
 		const downloadPromise = page.waitForEvent("download");
 
 		await page.locator("text=e2e-download-me.txt").click({ button: "right" });
-		await page.locator(".q-menu").getByText("Download").click();
+		await page.locator(".menu").getByText("Download").click();
 
 		// Verify download was triggered
 		const download = await downloadPromise;

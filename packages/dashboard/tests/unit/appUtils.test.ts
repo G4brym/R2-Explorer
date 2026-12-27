@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { encode, decode, bytesToSize, sleep, retryWithBackoff } from "src/appUtils";
+import {
+	encode,
+	decode,
+	bytesToSize,
+	sleep,
+	retryWithBackoff,
+} from "src/appUtils";
 
 describe("encode / decode", () => {
 	it("round-trips a simple key", () => {

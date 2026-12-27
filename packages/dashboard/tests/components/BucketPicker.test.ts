@@ -41,14 +41,14 @@ describe("BucketPicker", () => {
 		});
 	});
 
-	it("renders the bucket select stub", async () => {
+	it("renders the bucket select", async () => {
 		const wrapper = await mountWithContext(BucketPicker, {
 			initialRoute: "/my-bucket/files",
 		});
 		const store = useMainStore();
 		store.buckets = [{ name: "bucket-a" }, { name: "bucket-b" }] as any;
 
-		// QSelect stub should exist in the rendered output
-		expect(wrapper.findComponent({ name: "QSelect" }).exists()).toBe(true);
+		// Select should exist in the rendered output
+		expect(wrapper.find("select").exists()).toBe(true);
 	});
 });

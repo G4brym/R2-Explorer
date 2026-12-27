@@ -12,3 +12,4 @@ Switch to grid view for lazy image and video previews (up to 32 MiB), arrow navi
 Search recursively with path fragments, extensions, sizes and dates, optionally using a scheduled D1 index.
 Share virtual folders, edit existing links, page through downloads and manage limits. Use URL-safe object keys to prevent route misses and keep `/share/*` in `run_worker_first`.
 Restrict buckets and prefixes with optional reader, editor and administrator permissions, including public reads with authenticated writes. Sanitize shared previews.
+Redesign the dashboard with a sidebar, command palette (`Ctrl+K`), side previews, favorites, recent files, storage overview, resizable columns, drag to move and mobile navigation. Favorites and recent files are stored in the browser.

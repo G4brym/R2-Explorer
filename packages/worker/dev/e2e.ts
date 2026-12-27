@@ -4,6 +4,9 @@ export default {
 	async fetch(request, env, context) {
 		return R2Explorer({
 			readonly: false,
+			...(request.headers.get("x-test-login") === "on"
+				? { basicAuth: { username: "member", password: "test-only" } }
+				: {}),
 			...(request.headers.get("x-test-roles") === "on"
 				? {
 						basicAuth: { username: "writer", password: "test-only" },

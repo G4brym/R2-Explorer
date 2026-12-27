@@ -31,7 +31,10 @@ describe("auth-store", () => {
 			};
 
 			Object.defineProperty(window, "location", {
-				value: { href: "http://localhost/auth/login", origin: "http://localhost" },
+				value: {
+					href: "http://localhost/auth/login",
+					origin: "http://localhost",
+				},
 				writable: true,
 			});
 
@@ -62,7 +65,10 @@ describe("auth-store", () => {
 			};
 
 			Object.defineProperty(window, "location", {
-				value: { href: "http://localhost/auth/login", origin: "http://localhost" },
+				value: {
+					href: "http://localhost/auth/login",
+					origin: "http://localhost",
+				},
 				writable: true,
 			});
 
@@ -109,10 +115,9 @@ describe("auth-store", () => {
 				currentRoute: { value: { fullPath: "/" } },
 			};
 
-			const result = await authStore.CheckLoginInStorage(
-				mockRouter as any,
-				{ notify: vi.fn() },
-			);
+			const result = await authStore.CheckLoginInStorage(mockRouter as any, {
+				notify: vi.fn(),
+			});
 
 			expect(result).toBe(false);
 			expect(api.get).not.toHaveBeenCalled();
@@ -190,10 +195,9 @@ describe("auth-store", () => {
 				currentRoute: { value: { fullPath: "/my-bucket/files" } },
 			};
 
-			const result = await authStore.CheckLoginInStorage(
-				mockRouter as any,
-				{ notify: vi.fn() },
-			);
+			const result = await authStore.CheckLoginInStorage(mockRouter as any, {
+				notify: vi.fn(),
+			});
 
 			expect(result).toBe(false);
 			expect(api.defaults.headers.common["Authorization"]).toBeUndefined();

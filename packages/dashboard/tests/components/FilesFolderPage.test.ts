@@ -23,28 +23,26 @@ vi.mock("src/appUtils", async (importOriginal) => {
 
 import { apiHandler } from "src/appUtils";
 
-// QTable stub with sort method that FilesFolderPage.mounted() calls
-const QTableStub = {
-	name: "QTable",
-	props: ["rows", "columns", "loading"],
-	template: '<div class="q-table"><slot name="body" /><slot name="no-data" /><slot name="loading" /><slot /></div>',
-	methods: {
-		sort: vi.fn(),
-	},
-};
-
 async function mountPage(route = "/my-bucket/files") {
 	return mountWithContext(FilesFolderPage, {
 		initialRoute: route,
 		global: {
 			stubs: {
-				QTable: QTableStub,
+				BrowserRows: true,
 				// Stub child components that have complex templates
-				FilePreview: { name: "FilePreview", template: "<div />", methods: { openFile: vi.fn() } },
+				FilePreview: {
+					name: "FilePreview",
+					template: "<div />",
+					methods: { openFile: vi.fn() },
+				},
 				FileContextMenu: true,
 				FileOptions: true,
 				DragAndDrop: { name: "DragAndDrop", template: "<div><slot /></div>" },
-				ShareFile: { name: "ShareFile", template: "<div />", methods: { openManageShares: vi.fn(), openCreateShare: vi.fn() } },
+				ShareFile: {
+					name: "ShareFile",
+					template: "<div />",
+					methods: { openManageShares: vi.fn(), openCreateShare: vi.fn() },
+				},
 			},
 		},
 	});
@@ -64,9 +62,7 @@ describe("FilesFolderPage", () => {
 		const wrapper = await mountPage();
 		await flushPromises();
 
-		expect(wrapper.vm.breadcrumbs).toEqual([
-			{ name: "my-bucket", path: "/" },
-		]);
+		expect(wrapper.vm.breadcrumbs).toEqual([{ name: "my-bucket", path: "/" }]);
 	});
 
 	it("renders empty state text when no files", async () => {

@@ -1,52 +1,48 @@
 <template>
-  <q-dialog
+  <UiModal
     v-model="open"
-    full-width
-    full-height
+    side title="File preview"
     @hide="close"
   >
-    <q-card class="flex column">
-      <q-card-section class="row items-center q-p-sm bg-grey-3" style="font-size: 20px">
+    <article class="card flex column">
+      <section class="section row items-center p-3 " style="font-size: 20px">
 
-        <div>{{ filename }}</div>
+        <div class="truncate grow" :title="filename">{{ filename }}</div>
 
         <template v-if="editMode">
-          <q-btn icon="delete" label="Cancel" size="md" class="q-ml-md" color="red" dense @click="cancelEdit" />
-          <q-btn icon="save" label="Save" size="md" class="q-ml-md" color="green" dense @click="saveEdit" />
+          <UiAction icon="delete" label="Cancel" size="md" class="ml-4" color="red" dense @click="cancelEdit" />
+          <UiAction icon="save" label="Save" size="md" class="ml-4" color="green" dense @click="saveEdit" />
         </template>
         <template v-else>
-          <q-btn v-if="mainStore.canWrite($route.params.bucket,file?.key)" icon="edit" label="edit" size="md" class="q-ml-md" color="orange" dense @click="enableEdit" />
+          <UiAction v-if="['text','markdown','csv','html','json'].includes(type) && mainStore.canWrite($route.params.bucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
         </template>
 
-        <q-space />
-        <q-btn icon="close" size="md" round dense v-close-popup />
-      </q-card-section>
+        <span class="grow" />
+        <UiAction icon="close" size="md" round dense data-dismiss />
+      </section>
 
-      <q-card-section class="scroll" style="flex: 1">
+      <section class="section scroll" style="flex: 1">
         <template v-if="fileData === undefined && type">
 
-          <div class="text-center q-my-lg">
-            <q-spinner
-              color="primary"
-              size="3em"
-            />
+          <div class="text-center my-6">
+            <div class="skeleton"/>
           </div>
 
-          <div class="text-center q-my-lg">
-            <q-linear-progress stripe size="10px" :value="downloadProgress" />
+          <div class="text-center my-6">
+            <progress stripe size="10px" :value="downloadProgress" />
           </div>
 
         </template>
         <template v-else>
           <template v-if="editMode">
             <div class="flex column" style="height: 100%">
-              <q-card class="bg-orange-2" flat square>
-                <q-card-section>
-                  File editing is still in tests!
-                </q-card-section>
-              </q-card>
+              <article class="card bg-muted" flat square>
+                <section class="section">
+                  Saving replaces the current file.
+                </section>
+              </article>
               <div class="file-edit">
-                <q-input
+                <UiField
                   v-model="fileDataEdited"
                   filled
                   outlined
@@ -112,34 +108,35 @@
 
           <template v-else-if="fileData">
             <div class="flex column" style="height: 100%; flex-wrap: nowrap; max-width: 100%; line-break: anywhere;">
-              <q-card class="bg-orange-2" flat square>
-                <q-card-section>
-                  This in a unknown file type, opening as text.
-                </q-card-section>
-              </q-card>
+              <article class="card bg-muted" flat square>
+                <section class="section">
+                  Unknown file type. Showing plain text.
+                </section>
+              </article>
               <div class="file-edit">
                 <div style="white-space:pre-wrap" v-text="fileData"></div>
               </div>
             </div>
           </template>
         </template>
-      </q-card-section>
-    </q-card>
-  </q-dialog>
+      </section>
+    </article>
+  </UiModal>
 </template>
 
 <script>
 import EmailViewer from "components/preview/EmailViewer.vue";
-import PdfViewer from "components/preview/PdfViewer.vue";
+import { defineAsyncComponent } from "vue";
+const PdfViewer = defineAsyncComponent(() => import("./PdfViewer.vue"));
 import LogGz from "components/preview/logGz.vue";
 import DOMPurify from "dompurify";
-import { useQuasar } from "quasar";
 import {
 	ROOT_FOLDER,
 	apiHandler,
 	bytesToMegabytes,
 	decode,
 } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { parseMarkdown } from "src/parsers/markdown";
 import { useMainStore } from "stores/main-store";
 
@@ -236,7 +233,7 @@ export default {
 			};
 		},
 		async openFile(file) {
-			if (bytesToMegabytes(file.size) > 200) {
+			if (file.sizeRaw > 200 * 1024 * 1024) {
 				this.q.notify({
 					message: "File is too big to preview.",
 					color: "orange",
@@ -255,10 +252,13 @@ export default {
 			//   return;
 			// }
 
-			this.abortControl = new AbortController();
+			this.abortControl?.abort();
+			const controller = new AbortController();
+			this.abortControl = controller;
 
 			await this.$router.push({
 				name: "files-file",
+				query: this.$route.query,
 				params: {
 					bucket: this.$route.params.bucket,
 					folder: this.$route.params.folder || ROOT_FOLDER,
@@ -274,15 +274,27 @@ export default {
 			if (previewConfig) {
 				this.type = previewConfig.type;
 
-				const response = await apiHandler.downloadFile(
-					this.$route.params.bucket,
-					file.key,
-					previewConfig,
-					(progressEvent) => {
-						this.downloadProgress = progressEvent.loaded / progressEvent.total;
-					},
-					this.abortControl,
-				);
+				const response = await apiHandler
+					.downloadFile(
+						this.$route.params.bucket,
+						file.key,
+						previewConfig,
+						(progressEvent) => {
+							this.downloadProgress =
+								progressEvent.loaded / progressEvent.total;
+						},
+						controller,
+					)
+					.catch(() => null);
+				if (controller.signal.aborted) return;
+				if (!response) {
+					this.q.notify({
+						message: "Cannot download preview",
+						type: "negative",
+					});
+					this.open = false;
+					return;
+				}
 
 				let data;
 				if (previewConfig.downloadType === "objectUrl") {
@@ -310,6 +322,7 @@ export default {
 					// File was in root folder, mount files home
 					this.$router.push({
 						name: "files-home",
+						query: this.$route.query,
 						params: {
 							bucket: this.$route.params.bucket,
 						},
@@ -318,6 +331,7 @@ export default {
 					// File was in folder, mount that folder
 					this.$router.push({
 						name: "files-folder",
+						query: this.$route.query,
 						params: {
 							bucket: this.$route.params.bucket,
 							folder: this.$route.params.folder,
@@ -326,6 +340,11 @@ export default {
 				}
 			}
 
+			if (
+				typeof this.fileData === "string" &&
+				this.fileData.startsWith("blob:")
+			)
+				URL.revokeObjectURL(this.fileData);
 			this.type = undefined;
 			this.fileData = undefined;
 			this.filename = undefined;
@@ -433,6 +452,7 @@ export default {
 			});
 
 			this.cancelEdit();
+			this.$bus.emit("fetchFiles");
 			this.openFile(this.file);
 		},
 	},
@@ -477,7 +497,7 @@ export default {
 					ALLOWED_ATTR: ["href"],
 				}),
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };
@@ -496,19 +516,5 @@ export default {
   height: auto;
 }
 
-.file-edit {
-  flex: 1;
-
-  > .q-field {
-    height: 100%;
-
-    .q-field__control {
-      height: 100%;
-
-      textarea {
-        resize: none;
-      }
-    }
-  }
-}
+.file-edit textarea{min-height:55dvh;font-family:monospace;}
 </style>

@@ -11,10 +11,10 @@ test("protects conflicting names and restores deleted files", async ({
 	try {
 		await page.setExtraHTTPHeaders({ "x-test-bin": "on" });
 		await page.goto(`/${BUCKET}/files`);
-		const row = page.locator(".q-table").getByText(key);
+		const row = page.locator(".file-table").getByText(key);
 		await row.click({ button: "right" });
 		await page.getByText("Rename").click();
-		await page.locator(".q-dialog input").fill(other);
+		await page.locator(".dialog input").fill(other);
 		await page.getByRole("button", { name: "Rename" }).click();
 		await expect(page.getByText("Name conflict")).toBeVisible({
 			timeout: 3000,
@@ -26,7 +26,7 @@ test("protects conflicting names and restores deleted files", async ({
 		await expect(row).toHaveCount(0);
 		await page.getByRole("button", { name: "Recycle bin" }).click();
 		await page
-			.locator(".q-item")
+			.locator(".list-item")
 			.filter({ hasText: key })
 			.getByRole("button", { name: "Restore" })
 			.first()

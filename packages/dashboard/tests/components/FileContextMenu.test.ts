@@ -97,8 +97,8 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
-		// Find the QItem stub containing "Open" and click it
-		const items = wrapper.findAllComponents({ name: "QItem" });
+		// Find the button containing "Open" and click it
+		const items = wrapper.findAll("button");
 		const openItem = items.find((i) => i.text().includes("Open"));
 		await openItem!.trigger("click");
 
@@ -113,7 +113,7 @@ describe("FileContextMenu", () => {
 
 		useMainStore().apiReadonly = false;
 		await wrapper.vm.$nextTick();
-		const writableItems = wrapper.findAllComponents({ name: "QItem" });
+		const writableItems = wrapper.findAll("button");
 		const deleteItem = writableItems.find((i) => i.text().includes("Delete"));
 		await deleteItem!.trigger("click");
 

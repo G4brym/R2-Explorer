@@ -8,15 +8,20 @@ test("shares a virtual folder, edits its limit and counts downloads", async ({
 	await uploadFile(request, key, "shared");
 	try {
 		await page.goto(`/${BUCKET}/files`);
-		await page.locator(".q-table").getByText("ab?/").click({ button: "right" });
+		await page
+			.locator(".file-table")
+			.getByText("ab?/")
+			.click({ button: "right" });
 		await page.getByText("Create Share Link").click();
 		await page.getByRole("button", { name: "Create Link" }).click();
-		await expect(page.getByText("Share Link Created!", {exact:true})).toBeVisible();
-		const url = await page.locator(".q-dialog input[readonly]").inputValue();
+		await expect(
+			page.getByText("Share Link Created!", { exact: true }),
+		).toBeVisible();
+		const url = await page.locator(".dialog input[readonly]").inputValue();
 		await page.getByRole("button", { name: "Close" }).click();
 		await page.getByRole("button", { name: "Manage Shares" }).click();
 		await page.getByRole("button", { name: "Edit share" }).first().click();
-		await page.locator(".q-dialog input[type=number]").last().fill("1");
+		await page.locator(".dialog input[type=number]").last().fill("1");
 		await page.getByRole("button", { name: "Save changes" }).click();
 		await expect(page.getByText("/ 1", { exact: true })).toBeVisible();
 		await page.goto(url);

@@ -38,10 +38,12 @@ test.describe("Navigation", () => {
 		await page.locator("text=e2e-nav-folder/").dblclick();
 
 		// Breadcrumbs should show bucket name and folder
-		await expect(page.locator("text=e2e-nav-folder")).toBeVisible({
+		await expect(
+			page.locator(".breadcrumbs").getByText("e2e-nav-folder"),
+		).toBeVisible({
 			timeout: 10_000,
 		});
-		await expect(page.locator(`text=${BUCKET}`)).toBeVisible();
+		await expect(page.locator(".breadcrumbs").getByText(BUCKET)).toBeVisible();
 	});
 
 	test("navigates back via breadcrumb click", async ({ page }) => {
@@ -55,7 +57,7 @@ test.describe("Navigation", () => {
 		});
 
 		// Click the bucket breadcrumb to go back to root
-		await page.locator(`text=${BUCKET}`).first().click();
+		await page.locator(".breadcrumbs").getByText(BUCKET).first().click();
 
 		// Should see the folder again, not the nested file
 		await expect(page.locator("text=e2e-nav-folder")).toBeVisible({

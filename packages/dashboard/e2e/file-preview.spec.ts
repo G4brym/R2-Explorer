@@ -69,11 +69,11 @@ test.describe("File preview", () => {
 		await page.locator("text=e2e-preview.csv").dblclick();
 
 		// CSV should render as an HTML table with headers and data
-		await expect(page.locator(".q-dialog th:has-text('name')")).toBeVisible({
+		await expect(page.locator(".dialog th:has-text('name')")).toBeVisible({
 			timeout: 10_000,
 		});
-		await expect(page.locator(".q-dialog td:has-text('Alice')")).toBeVisible();
-		await expect(page.locator(".q-dialog td:has-text('Bob')")).toBeVisible();
+		await expect(page.locator(".dialog td:has-text('Alice')")).toBeVisible();
+		await expect(page.locator(".dialog td:has-text('Bob')")).toBeVisible();
 	});
 
 	test("previews a markdown file", async ({ page }) => {
@@ -98,11 +98,13 @@ test.describe("File preview", () => {
 		await page.locator("text=e2e-preview.html").dblclick();
 
 		// HTML content is rendered via v-html in a <pre> tag
-		await expect(page.locator(".q-dialog").locator("text=Test HTML")).toBeVisible({
-			timeout: 10_000,
-		});
+		await expect(page.locator(".dialog").locator("text=Test HTML")).toBeVisible(
+			{
+				timeout: 10_000,
+			},
+		);
 		await expect(
-			page.locator(".q-dialog").locator("text=Hello world"),
+			page.locator(".dialog").locator("text=Hello world"),
 		).toBeVisible();
 	});
 
@@ -115,7 +117,7 @@ test.describe("File preview", () => {
 		await page.locator("text=e2e-preview.txt").dblclick();
 
 		await expect(
-			page.locator(".q-dialog").locator("text=e2e-preview.txt"),
+			page.locator(".sheet .section").getByText("e2e-preview.txt"),
 		).toBeVisible({
 			timeout: 10_000,
 		});
@@ -145,15 +147,15 @@ test.describe("File editing", () => {
 		});
 
 		// Click edit button (lowercase label "edit")
-		await page.locator(".q-dialog").getByRole("button", { name: "edit" }).click();
+		await page.locator(".dialog").getByRole("button", { name: "edit" }).click();
 
 		// Textarea should appear — fill with new content
-		const textarea = page.locator(".q-dialog textarea");
+		const textarea = page.locator(".dialog textarea");
 		await expect(textarea).toBeVisible({ timeout: 5_000 });
 		await textarea.fill("updated content");
 
 		// Save
-		await page.locator(".q-dialog").getByRole("button", { name: "Save" }).click();
+		await page.locator(".dialog").getByRole("button", { name: "Save" }).click();
 
 		// After save, preview should reload with updated content
 		await expect(page.locator("text=updated content")).toBeVisible({
@@ -173,13 +175,16 @@ test.describe("File editing", () => {
 		});
 
 		// Enter edit mode
-		await page.locator(".q-dialog").getByRole("button", { name: "edit" }).click();
-		const textarea = page.locator(".q-dialog textarea");
+		await page.locator(".dialog").getByRole("button", { name: "edit" }).click();
+		const textarea = page.locator(".dialog textarea");
 		await expect(textarea).toBeVisible({ timeout: 5_000 });
 		await textarea.fill("should not be saved");
 
 		// Cancel edit
-		await page.locator(".q-dialog").getByRole("button", { name: "Cancel" }).click();
+		await page
+			.locator(".dialog")
+			.getByRole("button", { name: "Cancel" })
+			.click();
 
 		// Original content should still be displayed (not the unsaved edit)
 		await expect(page.locator("text=original content")).toBeVisible({

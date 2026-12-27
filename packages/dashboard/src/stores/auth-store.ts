@@ -1,0 +1,47 @@
+import { api } from "boot/axios";
+import { defineStore } from "pinia";
+import { feedback } from "src/lib/feedback";
+import { useMainStore } from "stores/main-store";
+import type { Router } from "vue-router";
+
+const SESSION_KEY = "r2_explorer_session_token";
+function clearSession() {
+	delete api.defaults.headers.common.Authorization;
+	sessionStorage.removeItem(SESSION_KEY);
+	localStorage.removeItem(SESSION_KEY);
+}
+export const useAuthStore = defineStore("auth", {
+	actions: {
+		async LogIn(
+			router: Router,
+			form: { username: string; password: string; remind: boolean },
+		) {
+			const token = btoa(`${form.username}:${form.password}`);
+			clearSession();
+			api.defaults.headers.common.Authorization = `Basic ${token}`;
+			try {
+				await useMainStore().loadServerConfigs(router, feedback);
+			} catch {
+				clearSession();
+				throw new Error("Invalid username or password");
+			}
+			const target = form.remind ? localStorage : sessionStorage;
+			target.setItem(SESSION_KEY, token);
+		},
+		async CheckLoginInStorage(router: Router, q: typeof feedback) {
+			const token =
+				sessionStorage.getItem(SESSION_KEY) ||
+				localStorage.getItem(SESSION_KEY);
+			if (!token) return false;
+			api.defaults.headers.common.Authorization = `Basic ${token}`;
+			const authed = await useMainStore().loadServerConfigs(router, q, true);
+			if (!authed) clearSession();
+			return !!authed;
+		},
+		async LogOut(router: Router) {
+			clearSession();
+			useMainStore().$reset();
+			await router.replace({ name: "login" });
+		},
+	},
+});

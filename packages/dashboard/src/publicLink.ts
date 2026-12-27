@@ -1,4 +1,8 @@
-export function publicLink(base, key, format) {
+export function publicLink(
+	base: string,
+	key: string,
+	format?: "HTML" | "Markdown",
+) {
 	const value = base.trim().replace(/^\/\//, "");
 	const url = new URL(/^[a-z]+:\/\//i.test(value) ? value : `https://${value}`);
 	const parts = key.split("/");
@@ -12,7 +16,7 @@ export function publicLink(base, key, format) {
 	)
 		throw new Error("Unsupported public URL or path");
 	url.pathname = `${url.pathname.replace(/\/+$/, "")}/${parts.map(encodeURIComponent).join("/")}`;
-	const label = parts.at(-1);
+	const label = parts.at(-1) ?? "";
 	if (format === "HTML") {
 		const link = document.createElement("a");
 		link.href = url.href;

@@ -1,14 +1,14 @@
 <template>
-  <q-item v-if="menu" clickable v-close-popup :disable="disabled" @click="download">
-    <q-item-section>Download ZIP</q-item-section>
-  </q-item>
-  <q-btn v-else flat dense icon="archive" color="primary" label="Download ZIP" :disable="disabled" :loading="busy" @click="download" />
+  <button class="list-item" v-if="menu" data-dismiss :disabled="disabled" @click="download">
+    <span>Download ZIP</span>
+  </button>
+  <UiAction v-else flat dense icon="archive" color="primary" label="Download ZIP" :disable="disabled" :loading="busy" @click="download" />
 </template>
 
 <script>
 import { api } from "boot/axios";
-import { useQuasar } from "quasar";
 import { bytesToSize, sleep } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { dedupePaths, entryPath, writeZip, zipName } from "src/zipStream";
 import { useMainStore } from "stores/main-store";
 
@@ -264,7 +264,7 @@ export default {
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };

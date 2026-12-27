@@ -1,53 +1,53 @@
 <template>
-  <q-list style="min-width: 100px">
-    <q-item clickable v-close-popup @click="openObject">
-      <q-item-section>Open</q-item-section>
-    </q-item>
+  <div class="items" style="min-width: 100px">
+    <button class="list-item" data-dismiss @click="openObject">
+      <span>Open</span>
+    </button>
     <DownloadZip v-if="prop.row.type === 'folder'" menu :rows="[prop.row]" :bucket="selectedBucket" />
-    <q-item clickable v-close-popup @click="downloadObject" v-if="prop.row.type === 'file'">
-      <q-item-section>Download</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="renameObject" v-if="writable && prop.row.type === 'file'">
-      <q-item-section>Rename</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup v-if="writable" @click="duplicateObject">
-      <q-item-section>Duplicate</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="updateMetadataObject" v-if="writable && prop.row.type === 'file'">
-      <q-item-section>Update Metadata</q-item-section>
-    </q-item>
-    <q-separator />
-    <q-item clickable v-close-popup @click="createShareLink" v-if="writable && mainStore.isAdmin(selectedBucket) && !prop.row.key.startsWith('.r2-explorer/')">
-      <q-item-section>
-        <q-item-label>Create Share Link</q-item-label>
-        <q-item-label caption>Public link with optional password</q-item-label>
-      </q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="copyInternalLink">
-      <q-item-section>
-        <q-item-label>Copy Internal Link</q-item-label>
-        <q-item-label caption>Link to view in dashboard</q-item-label>
-      </q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="copyPublicUrl()" v-if="prop.row.type === 'file' && bucketPublicUrl">
-      <q-item-section>
-        <q-item-label>Copy Public URL</q-item-label>
-        <q-item-label caption>Direct link via public domain</q-item-label>
-      </q-item-section>
-    </q-item>
+    <button class="list-item" data-dismiss @click="downloadObject" v-if="prop.row.type === 'file'">
+      <span>Download</span>
+    </button>
+    <button class="list-item" data-dismiss @click="renameObject" v-if="writable && prop.row.type === 'file'">
+      <span>Rename</span>
+    </button>
+    <button class="list-item" data-dismiss v-if="writable" @click="duplicateObject">
+      <span>Duplicate</span>
+    </button>
+    <button class="list-item" data-dismiss @click="updateMetadataObject" v-if="writable && prop.row.type === 'file'">
+      <span>Update Metadata</span>
+    </button>
+    <hr />
+    <button class="list-item" data-dismiss @click="createShareLink" v-if="writable && mainStore.isAdmin(selectedBucket) && !prop.row.key.startsWith('.r2-explorer/')">
+      <span>
+        <span class="item-label">Create Share Link</span>
+
+      </span>
+    </button>
+    <button class="list-item" data-dismiss @click="copyInternalLink">
+      <span>
+        <span class="item-label">Copy Internal Link</span>
+
+      </span>
+    </button>
+    <button class="list-item" data-dismiss @click="copyPublicUrl()" v-if="prop.row.type === 'file' && bucketPublicUrl">
+      <span>
+        <span class="item-label">Copy Public URL</span>
+
+      </span>
+    </button>
     <template v-if="prop.row.type === 'file' && bucketPublicUrl">
-      <q-item v-for="format in ['Markdown','HTML']" :key="format" clickable v-close-popup @click="copyPublicUrl(format)"><q-item-section>Copy as {{format}}</q-item-section></q-item>
+      <button class="list-item" v-for="format in ['Markdown','HTML']" :key="format" data-dismiss @click="copyPublicUrl(format)"><span>Copy as {{format}}</span></button>
     </template>
-    <q-separator />
-    <q-item clickable v-close-popup v-if="writable" @click="deleteObject">
-      <q-item-section>Delete</q-item-section>
-    </q-item>
-  </q-list>
+    <hr />
+    <button class="list-item" data-dismiss v-if="writable" @click="deleteObject">
+      <span>Delete</span>
+    </button>
+  </div>
 </template>
 <script>
 import DownloadZip from "components/files/DownloadZip.vue";
-import { useQuasar } from "quasar";
 import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { publicLink } from "src/publicLink";
 import { useMainStore } from "stores/main-store";
 
@@ -187,7 +187,7 @@ export default {
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };

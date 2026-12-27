@@ -70,7 +70,7 @@ test.describe("Resumable uploads", () => {
 			await page
 				.locator(`input[type="file"]:not([webkitdirectory])`)
 				.setInputFiles(file);
-			await expect(page.locator(".q-table").getByText(NAME)).toBeVisible({
+			await expect(page.locator(".file-table").getByText(NAME)).toBeVisible({
 				timeout: 15000,
 			});
 			const response = await request.get(
@@ -131,7 +131,7 @@ test.describe("Resumable uploads", () => {
 		]);
 
 		await page.reload();
-		await expect(page.locator(".q-table")).toBeVisible();
+		await expect(page.locator(".file-table")).toBeVisible();
 		await expect(item).toHaveCount(0);
 	});
 
@@ -161,7 +161,7 @@ test.describe("Resumable uploads", () => {
 		expect(state.completed).toEqual([]);
 
 		await page.reload();
-		await expect(page.locator(".q-table")).toBeVisible();
+		await expect(page.locator(".file-table")).toBeVisible();
 		await expect(page.getByTestId("upload-item")).toHaveCount(0);
 	});
 });

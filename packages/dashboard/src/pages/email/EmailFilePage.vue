@@ -1,48 +1,48 @@
 <template>
   <template v-if="this.file">
   <div>
-    <q-card>
-      <q-card-section class="bg-grey-2 text-black" vertical>
-          <q-btn-group unelevated>
-            <q-btn push icon="arrow_back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}">
-              <q-tooltip>Back</q-tooltip>
-            </q-btn>
-<!--            <q-btn push icon="chevron_left">-->
-<!--              <q-tooltip>More recent</q-tooltip>-->
-<!--            </q-btn>-->
-<!--            <q-btn push icon="chevron_right">-->
-<!--              <q-tooltip>More older</q-tooltip>-->
-<!--            </q-btn>-->
+    <article class="card">
+      <section class="section " vertical>
+          <div unelevated>
+            <UiAction push icon="arrow_back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}">
+              <span class="sr-only">Back</span>
+            </UiAction>
+
+
+
+
+
+
             <template v-if="fileHead">
-              <q-btn push icon="mark_email_unread" @click="markAsUnread" v-if="fileHead.customMetadata.read === 'true'">
-                <q-tooltip>Mark email as unread</q-tooltip>
-              </q-btn>
-              <q-btn push icon="mark_email_read" @click="markAsRead" v-else>
-                <q-tooltip>Mark email as read</q-tooltip>
-              </q-btn>
+              <UiAction push icon="mark_email_unread" aria-label="Mark email as unread" @click="markAsUnread" v-if="fileHead.customMetadata.read === 'true'">
+                <span class="sr-only">Mark email as unread</span>
+              </UiAction>
+              <UiAction push icon="mark_email_read" aria-label="Mark email as read" @click="markAsRead" v-else>
+                <span class="sr-only">Mark email as read</span>
+              </UiAction>
             </template>
-          </q-btn-group>
-      </q-card-section>
+          </div>
+      </section>
 
-      <q-card-section vertical>
-        <h5 class="font-18 q-my-none">{{ file.subject }}</h5>
-      </q-card-section>
+      <section class="section" vertical>
+        <h5 class="font-18 my-0">{{ file.subject }}</h5>
+      </section>
 
-      <q-card-section horizontal class="q-px-sm">
+      <section horizontal class="section px-2">
         <div class="d-flex row">
-          <q-icon name="account_circle" size="xl" class="q-mr-sm"/>
+          <UiIcon name="account_circle" size="xl" class="mr-2"/>
           <div class="d-flex column">
             <span>{{ file.from.name }} <small class="text-muted">&lt;{{ file.from.address }}></small></span>
             <span>to {{ file.to[0].address }}</span>
           </div>
         </div>
 
-        <div class="q-ml-auto">
+        <div class="ml-auto">
           <small class="">{{ file.date }} ({{timeSince(new Date(file.date))}})</small>
         </div>
-      </q-card-section>
+      </section>
 
-      <q-card-actions vertical>
+      <footer class="actions" vertical>
         <div class="overflow-auto d-block email-wrapper">
           <iframe v-if="srcdoc" frameborder="0" scrolling="no" class="w-100 d-block" @load="contentFinishedLoading"
                   ref="renderWindow"
@@ -53,38 +53,35 @@
           />
           <div v-else style="white-space:pre-wrap" v-text="file.text"></div>
         </div>
-      </q-card-actions>
+      </footer>
 
 
-      <q-card-actions vertical v-if="attachments.length > 0">
-        <q-separator/>
-        <h6 class="q-my-md">Attachments</h6>
+      <footer class="actions" vertical v-if="attachments.length > 0">
+        <hr/>
+        <h6 class="my-4">Attachments</h6>
 
         <div class="row attachments">
             <div v-for="attachment of file.attachments" class="col-md-4 col-sm-12" :key="attachment.filename">
 
-              <q-card>
-                <q-card-section class="q-pa-sm flex" style="align-items: center">
-                  <q-icon name="description" size="md" color="blue" class="q-mr-sm"/>
+              <article class="card">
+                <section class="section p-2 flex" style="align-items: center">
+                  <UiIcon name="description" size="md" color="blue" class="mr-2"/>
                   {{ attachment.filename }}
-                  <q-btn color="white" text-color="black" icon="download" class="q-mr-0 q-ml-auto" @click="downloadAtt(attachment)" />
-                </q-card-section>
-              </q-card>
+                  <UiAction color="white" text-color="black" icon="download" class="mr-0 ml-auto" @click="downloadAtt(attachment)" />
+                </section>
+              </article>
 
             </div>
         </div>
-      </q-card-actions>
-    </q-card>
+      </footer>
+    </article>
 
   </div>
   </template>
 
     <template v-else>
-      <div class="text-center q-my-lg">
-        <q-spinner
-          color="primary"
-          size="3em"
-        />
+      <div class="text-center my-6">
+        <div class="skeleton"/>
       </div>
     </template>
 
@@ -92,7 +89,7 @@
 
 <script>
 import { api } from "boot/axios";
-import { useQuasar } from "quasar";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 import { apiHandler, decode, encode, timeSince } from "../../appUtils";
@@ -256,7 +253,6 @@ export default defineComponent({
 			});
 		},
 		downloadAtt: (attachment) => {
-			console.log(attachment);
 			// return
 			const link = document.createElement("a");
 			link.download = attachment.filename;
@@ -274,7 +270,7 @@ export default defineComponent({
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 });
