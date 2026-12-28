@@ -1,5 +1,10 @@
 # What is Email Explorer?
 
+:::warning
+Email support in R2-Explorer is deprecated and will be removed in version 2.0. Emails already stored in your bucket will
+not be deleted. For new installations use the standalone [Email Explorer](https://github.com/G4brym/email-explorer).
+:::
+
 Email Explorer is a feature, that allows you and your team to see and open email received using
 [Cloudflare Email routing](https://www.cloudflare.com/developer-platform/email-routing/).
 

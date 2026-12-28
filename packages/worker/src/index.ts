@@ -43,10 +43,21 @@ import type {
 	R2ExplorerConfig,
 } from "./types";
 
+const warned = new Set<string>();
+function warnOnce(message: string) {
+	if (warned.has(message)) return;
+	warned.add(message);
+	console.warn(`[r2-explorer] ${message}`);
+}
+
 export function R2Explorer(config?: R2ExplorerConfig) {
 	extendZodWithOpenApi(z);
 	config = config || {};
 	if (config.readonly !== false) config.readonly = true;
+	if (!config.basicAuth && !config.cfAccessTeamName)
+		warnOnce(
+			`No authentication is configured in R2-Explorer: unless something else protects this Worker, anyone with the URL can ${config.readonly ? "read" : "read and change"} your buckets. Version 2.0 will block access until authentication or public access is configured.`,
+		);
 
 	const openapiSchema: OpenAPIObjectConfigV31 = {
 		openapi: "3.1.0",
@@ -215,6 +226,9 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 			env: AppEnv,
 			context: ExecutionContext,
 		) {
+			warnOnce(
+				"Email support is deprecated and will be removed in version 2.0. Emails already stored in your bucket will not be deleted.",
+			);
 			await receiveEmail(event, env, context, config);
 		},
 		async fetch(request: Request, env: unknown, context: ExecutionContext) {

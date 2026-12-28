@@ -25,6 +25,15 @@ Here is all the available options:
 |-------------|--------------------------|------------------------------------------|---------------------------|
 | `publicUrl` | `string` or `undefined`  | Public URL prefix for the bucket's files | `https://cdn.example.com` |
 
+## Preparing for version 2.0
+
+:::warning
+- Without authentication, anyone with the URL can read your buckets. Version 2.0 will block access until you configure
+  [authentication](./security.html) or explicitly enable public access.
+- Email support is deprecated and will be removed in version 2.0. Emails already stored in your bucket will not be
+  deleted. To keep receiving emails, see [Email Explorer](https://github.com/G4brym/email-explorer).
+:::
+
 ## Disabling readonly mode
 
 For security reasons, by default your application will be in read only mode, to disable this, just update your
