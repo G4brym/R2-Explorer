@@ -73,6 +73,16 @@ const rendered = ref<HTMLElement>();
 
 const titleOf = (key: string) =>
 	(key.split("/").pop() ?? "").replace(/\.md$/i, "");
+/** First words of a note, without the Markdown syntax or a repeated title. */
+function plain({ excerpt, title }: Note) {
+	const words = excerpt
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/^\s*(#{1,6}\s|>|[-*+]\s(\[[ x]\]\s)?|\|)/gim, "")
+		.replace(/[*`|]+/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	return words.startsWith(title) ? words.slice(title.length).trim() : words;
+}
 const dirty = computed(
 	() => !!opened.value && text.value !== opened.value.saved,
 );
@@ -429,7 +439,7 @@ onBeforeUnmount(() => {
       <div v-if="loading" class="px-3"><div v-for="i in 4" :key="i" class="skeleton"/></div>
       <p v-else-if="failed" class="empty">{{failed}}</p>
       <p v-else-if="!notes.length" class="empty">{{query||tag?'No matches':'No notes yet'}}</p>
-      <nav v-else aria-label="Notes"><button v-for="note in notes" :key="note.key" :class="{current:note.key===noteKey}" @click="go(note.key)"><b class="truncate">{{note.title}}</b><span class="truncate">{{note.excerpt||'Empty note'}}</span><small>{{timeSince(new Date(note.updated))}}<template v-if="note.tags.length"> · {{note.tags.map(t=>`#${t}`).join(' ')}}</template></small></button></nav>
+      <nav v-else aria-label="Notes"><button v-for="note in notes" :key="note.key" :class="{current:note.key===noteKey}" @click="go(note.key)"><b class="truncate">{{note.title}}</b><span class="truncate">{{plain(note)||'Empty note'}}</span><small>{{timeSince(new Date(note.updated))}}<template v-if="note.tags.length"> · {{note.tags.map(t=>`#${t}`).join(' ')}}</template></small></button></nav>
     </aside>
     <section class="note" v-if="opened">
       <header>

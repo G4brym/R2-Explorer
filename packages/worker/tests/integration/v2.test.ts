@@ -75,6 +75,9 @@ describe("Access", () => {
 		await blocked({ auth: {} } as object);
 		await blocked({ public: true, auth: { users: user } });
 		await blocked({ auth: { access: { team: "a", audience: "" } } });
+		// Would empty the recycle bin
+		await blocked({ public: true, recycleBin: {} } as object);
+		await blocked({ public: true, recycleBin: { retentionDays: 0 } });
 	});
 
 	it("requires the database", async () => {

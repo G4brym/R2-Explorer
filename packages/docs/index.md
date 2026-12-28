@@ -16,7 +16,7 @@ hero:
 
 features:
   - title: 🔒 Secure Access Control
-    details: Implement Basic Authentication or integrate with Cloudflare Access for robust security.
+    details: Access is blocked until you add users or integrate with Cloudflare Access for robust security.
     link: /getting-started/security.md
   - title: 📁 Flexible R2 Bucket Management
     details: Configure and manage access to multiple R2 buckets with customizable bindings.
@@ -24,9 +24,12 @@ features:
   - title: ✍️ Read/Write Operations
     details: Enable write operations for file uploads, folder creation, and modifications (default is readonly).
     link: /getting-started/configuration.md#disabling-readonly-mode
-  - title: 📧 Integrated Email Explorer
-    details: Receive, view, and manage emails via Cloudflare Email Routing, stored directly in R2.
-    link: /guides/setup-email-explorer.md
+  - title: 🖼️ Photos
+    details: A timeline with albums and favorites, on top of the photos already in your bucket.
+    link: /guides/photos.md
+  - title: 📝 Notes
+    details: Write Markdown notes, saved as normal files in your bucket.
+    link: /guides/notes.md
   - title: ⚙️ Customizable Configuration
     details: Tailor R2 Explorer with options for CORS, caching, and specific feature settings.
     link: /getting-started/configuration.md

@@ -47,6 +47,9 @@ export function configProblem(
 				return "Every entry in `auth.users` needs a username and a password. Check that the secrets exist.";
 		}
 	}
+	const { recycleBin } = config;
+	if (typeof recycleBin === "object" && !(recycleBin.retentionDays >= 1))
+		return "`recycleBin.retentionDays` must be 1 or more.";
 	const db = env.DB as D1Database | undefined;
 	if (typeof db?.prepare !== "function")
 		return `A D1 database bound as \`DB\` is required. See ${docs}`;

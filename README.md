@@ -45,7 +45,8 @@ R2-Explorer transforms your Cloudflare R2 storage experience with a modern, user
 ## Key Features
 
 - **🔒 Security**
-  - Basic Authentication support
+  - Access is blocked until you configure it
+  - Users and passwords, with permissions per bucket and folder
   - Cloudflare Access integration
   - Self-hosted on your Cloudflare account
 
@@ -68,9 +69,8 @@ R2-Explorer transforms your Cloudflare R2 storage experience with a modern, user
   - In-browser file editing
   - Folder upload support
 
-- **📧 Email Integration**
-  - Receive and process emails via Cloudflare Email Routing
-  - View email attachments directly in the interface
+- **🖼️ Photos** - Timeline, albums and favorites on top of the photos in your bucket
+- **📝 Notes** - Markdown notes saved as normal files
 
 ## Installation Methods
 
@@ -96,21 +96,16 @@ We're actively working on these exciting features:
 
 - **File Management**
   - Support for bucket names with spaces
-  - File search functionality
-  - Folder renaming capability
-  - Image thumbnails generation
 
 - **AI Integration**
   - Object detection using workers-ai
 
 - **User Experience**
   - Enhanced timestamp tooltips
-  - Email response capabilities
   - Advanced file type-specific editing
 
 ## Known Issues
 
-- When using basic authentication, email inline images and assets don't load properly
 - Additional issues can be found and reported on our [GitHub Issues](https://github.com/G4brym/R2-Explorer/issues) page
 
 ## Contributing
@@ -132,39 +127,33 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ### File recovery
 
-Enable `recycleBin: true` to move deleted objects into `.r2-explorer/trash/` and restore them individually from the toolbar. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Configure an R2 lifecycle rule for retention; otherwise these copies incur storage costs indefinitely. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
+Deleted objects move to `.r2-explorer/trash/` and can be restored for 30 days. Change it with `recycleBin: { retentionDays: 7 }`, or delete immediately with `recycleBin: false`. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Old copies are removed by the cron trigger, or when the recycle bin is opened. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
 
 ### Advanced search
 
-Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, bind a dedicated D1 database named `EXPLORER_INDEX`, run the first indexing pass, then enable `searchIndex: true`. Schedule one non-overlapping call per bucket per interval in your Worker:
-
-```ts
-import { indexBucket } from 'r2-explorer';
-// Inside scheduled(event, env, ctx):
-await indexBucket(env.EXPLORER_INDEX, env.MY_BUCKET, 'MY_BUCKET');
-```
-
-Each invocation processes up to 500 objects and returns whether more pages remain. The next cycle starts automatically after the last page. Index results may lag; deletes disappear after a full pass. The index stores names, sizes and dates, not object bodies. Internal `.r2-explorer/` objects are excluded.
+Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, enable `searchIndex: true` and add a cron trigger to your `wrangler.toml`. Index results may lag behind the bucket.
 
 ### Sharing files and folders
 
-Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private: share metadata lives in `.r2-explorer/`.
+Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private.
 
 ### Bucket and prefix permissions
 
 `permissions` is optional and deny-by-default when present. Grants add up; use a trailing slash for folders. Public grants only allow reading. Keep R2 private, since public bucket URLs bypass Worker rules.
 
 ```ts
-R2Explorer({
+R2Explorer((env) => ({
   readonly: false,
-  basicAuth: [{ username: 'owner', password: env.ADMIN_PASSWORD },
-              { username: 'staff', password: env.STAFF_PASSWORD }],
+  auth: {
+    users: [{ username: 'owner', password: env.ADMIN_PASSWORD },
+            { username: 'staff', password: env.STAFF_PASSWORD }],
+  },
   permissions: [
     { bucket: 'MY_BUCKET', role: 'reader', public: true, prefix: 'catalog/' },
     { bucket: 'MY_BUCKET', role: 'editor', user: 'staff', prefix: 'catalog/' },
     { bucket: 'MY_BUCKET', role: 'admin', user: 'owner' },
   ],
-})
+}))
 ```
 
-Readers can list and download, editors can modify objects. Only full-bucket admins manage shares, email, the recycle bin and `.r2-explorer/`. Scoped users search R2 directly. `readonly` still overrides writes. Public share links remain independent of grants; revoke old links separately. To use Cloudflare Access instead of Basic Auth, configure `cfAccessTeamName` and `cfAccessAudience` (application AUD), and use verified email addresses as `user`. Access policy at the edge may still require login even for public reads. Never put secrets in source control.
+Readers can list and download, editors can modify objects. Only full-bucket admins manage shares, the recycle bin and `.r2-explorer/`. Scoped users search R2 directly. `readonly` still overrides writes. Public share links remain independent of grants; revoke old links separately. To use Cloudflare Access instead of passwords, configure `auth: { access: { team, audience } }`, and use verified email addresses as `user`. Access policy at the edge may still require login even for public reads. Never put secrets in source control.

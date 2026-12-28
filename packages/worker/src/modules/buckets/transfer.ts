@@ -1,4 +1,5 @@
 import { HTTPException } from "hono/http-exception";
+import { retentionDays } from "../../foundation/config";
 import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { photoMoved, photosDeleted } from "../photos/index";
@@ -125,6 +126,9 @@ export async function trash(c: AppContext) {
 	const bucket = c.env[name];
 	if (!bucket?.list) return c.notFound();
 	if (c.req.method === "GET") {
+		// Also works for people that didn't add the scheduled maintenance
+		if (!c.req.query("cursor") && !c.get("config").readonly)
+			await purgeTrash(c.env.DB, bucket, name, retentionDays(c.get("config")));
 		const page = await bucket.list({
 			prefix: trashPrefix,
 			cursor: c.req.query("cursor"),

@@ -4,20 +4,34 @@ All customizations are applied in the `src/index.ts` file.
 
 Here is all the available options:
 
-| Name               | Type(s)                   | Description                                                                   | Examples                                                  |
-|--------------------|---------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------|
-| `readonly`         | `boolean` or `undefined`  | Controls the write access globally, default: `true`                           | `true`                                                    |
-| `cors`             | `boolean` or `undefined`  | Enables or disables CORS access to the internal API, default: `false`         | `true`                                                    |
-| `cfAccessTeamName` | `string`  or `undefined`  | When set enforces Cloudflare Access in all requests                           | `radar`  (taken from https://radar.cloudflareaccess.com/) |
-| `emailRouting`     | `object`  or `undefined`  | Customize Email Explorer, read more [here](/guides/setup-email-explorer.html) | `https://demo.r2explorer.com`                             |
-| `cacheAssets`      | `boolean`  or `undefined` | Cache dashboard assets by 5 minutes, default: `true`                          | `true`                                                    |
-| `buckets`          | `object`  or `undefined`  | Configure bucket-specific settings like public URLs                           | `{ BUCKET: { publicUrl: "https://cdn.example.com" } }`    |
+| Name | Type | Description | Default |
+|---|---|---|---|
+| `auth` | `object` | Who can sign in, [read more](./security.md). Required unless `public` is `true` | |
+| `public` | `boolean` | Let anyone with the URL in, without signing in | `false` |
+| `permissions` | `array` | Limit people to some buckets or folders, [example](./security.md#public-access) | Everyone signed in has full access |
+| `readonly` | `boolean` | Block every change | `true` |
+| `recycleBin` | `boolean` or `{ retentionDays: number }` | Keep deleted files for some days | `true`, 30 days |
+| `searchIndex` | `boolean` | Search in the database instead of R2. Needs the cron trigger, results may be out of date | `false` |
+| `apps` | `object` | Settings of [Notes](/guides/notes.md) and [Photos](/guides/photos.md), or `false` to turn them off | Both on |
+| `cors` | `boolean` | Allow other websites to call the API | `false` |
+| `showHiddenFiles` | `boolean` | Show files that start with a dot | `false` |
+| `buckets` | `object` | Settings of each bucket, like its public URL | |
 
-`emailRouting` options:
+The configuration can also be a function that receives the Worker bindings, to read secrets:
 
-| Name           | Type(s)                  | Description                              | Examples                                               |
-|----------------|--------------------------|------------------------------------------|--------------------------------------------------------|
-| `targetBucket` | `string`  or `undefined` | Bucket name that will receive the emails | `my-emails` (assuming my-emails is a real bucket name) |
+```ts
+export default R2Explorer((env) => ({
+  auth: { users: { username: 'admin', password: env.PASSWORD } },
+}));
+```
+
+R2 Explorer needs a D1 database with the binding `DB`:
+
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "r2-explorer"
+```
 
 `buckets` options (per bucket):
 
@@ -33,7 +47,10 @@ For security reasons, by default your application will be in read only mode, to 
 ```ts
 import { R2Explorer } from 'r2-explorer';
 
-export default R2Explorer({ readonly: false });
+export default R2Explorer((env) => ({
+  readonly: false,
+  auth: { users: { username: 'admin', password: env.PASSWORD } },
+}));
 ```
 
 After this, just deploy your application normally with:
@@ -41,12 +58,6 @@ After this, just deploy your application normally with:
 ```bash
 wrangler deploy
 ```
-
-:::danger
-Disabling read only mode, allows **anyone** to upload and change your bucket!
-
-It is highly recommended to enable authentication in your application, read more [here](./security.html)
-:::
 
 ## Setup Custom Domain
 
@@ -57,27 +68,6 @@ your worker -> Triggers. And click "Add Custom Domain".
 
 ![Cloudflare Workers Dashboard](/assets/custom-domain.png)
 
-## Configuring Email Explorer target bucket
-
-By default emails will go to the 1º bucket configured in your `wrangler.toml` file, but you can overwrite it
-in the `index.ts` file, like:
-
-```ts
-import { R2Explorer } from 'r2-explorer';
-
-export default R2Explorer({
-  readonly: false, emailRouting: {
-    targetBucket: 'my-email-bucket'
-  }
-});
-```
-
-After this, just deploy your application normally with:
-
-```bash
-wrangler deploy
-```
-
 ## Configuring Bucket Public URLs
 
 If your R2 bucket is connected to a public domain (via Custom Domains or r2.dev), you can configure a public URL for it. This enables the "Copy Public URL" option in the file context menu, allowing you to quickly copy shareable links to your files.
@@ -86,6 +76,7 @@ If your R2 bucket is connected to a public domain (via Custom Domains or r2.dev)
 import { R2Explorer } from 'r2-explorer';
 
 export default R2Explorer({
+  // ...
   buckets: {
     'my-bucket': {
       publicUrl: 'https://cdn.example.com'

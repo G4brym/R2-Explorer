@@ -526,15 +526,15 @@ watch(() => [bucket.value, view.value, albumId.value].join("\n"), refresh);
 </script>
 <template>
   <div ref="page" class="browser photos" :class="{selecting:selection.size}" @dragover.prevent="dragOver" @dragleave.self="dragging=false" @drop.prevent="drop">
-    <header class="page-title">
+    <header class="page-title" :class="{'in-album':albumId}">
       <div class="title-area flex items-center gap-2">
         <button v-if="albumId" class="icon-btn" aria-label="Back to albums" @click="router.push({query:{view:'albums'}})"><ArrowLeft/></button>
-        <h1>{{albumId?album?.name??'Album':'Photos'}}</h1>
+        <h1 class="truncate">{{albumId?album?.name??'Album':'Photos'}}</h1>
         <template v-if="album && canWriteSome"><button class="icon-btn" aria-label="Rename album" @click="renameAlbum"><Pencil/></button><button class="icon-btn" aria-label="Delete album" @click="deleteAlbum"><Trash2/></button></template>
       </div>
       <div class="flex gap-2">
-        <Button v-if="folders.length" variant="outline" aria-label="Library folders" @click="libraryOpen=true"><FolderCog/><span class="desktop-only">Library</span></Button>
-        <Button v-if="uploadFolder" @click="input?.click()"><Upload/>Upload</Button>
+        <Button v-if="!albumId && folders.length" variant="outline" aria-label="Library folders" @click="libraryOpen=true"><FolderCog/><span class="desktop-only">Library</span></Button>
+        <Button v-if="!albumId && uploadFolder" @click="input?.click()"><Upload/>Upload</Button>
         <input ref="input" type="file" class="hidden" multiple :accept="photoTypes" data-testid="photo-input" @change="pick"/>
       </div>
     </header>
@@ -599,7 +599,11 @@ watch(() => [bucket.value, view.value, albumId.value].join("\n"), refresh);
 .photo-tabs button:hover { background: var(--muted); }
 .photo-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
 .photo-month { margin-bottom: 30px; }
-.photo-month h2 { margin-bottom: 12px; text-transform: capitalize; }
+.photo-month h2 { margin-bottom: 12px; }
+.photo-month h2::first-letter { text-transform: uppercase; }
+.in-album { margin-bottom: 24px; }
+.photos .title-area.flex { flex-shrink: 1; }
+.in-album .icon-btn { flex-shrink: 0; }
 .photo-skeleton { height: auto; aspect-ratio: 1; margin: 0; }
 .photos .batch { position: sticky; top: 0; z-index: 5; }
 .photo-drop { position: fixed; inset: 12px; z-index: 70; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--accent); border-radius: 16px; color: var(--accent); background: color-mix(in srgb, var(--tint) 88%, transparent); }

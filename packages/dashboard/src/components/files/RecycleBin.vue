@@ -1,9 +1,9 @@
 <template>
   <button @click="load()"><Trash2/>Recycle bin</button>
   <UiModal v-model="open"><article class="card" style="width:600px;max-width:95vw">
-    <section class="section"><h2>Recycle bin</h2><p class="muted">Old files are deleted automatically when maintenance is scheduled.</p></section>
+    <section class="section"><h2>Recycle bin</h2><p class="muted">Files are deleted forever after {{days}} days.</p></section>
     <p v-if="!items.length" class="section muted">The recycle bin is empty</p>
-    <div class="items" separator>
+    <div class="items px-2" separator>
       <div class="list-item" v-for="item in items" :key="item.id"><span style="overflow-wrap:anywhere">{{item.key}}<span class="item-label">{{new Date(item.deleted).toLocaleString()}}</span></span>
         <span><UiAction flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /><UiAction color="red" label="Delete forever" :disable="busy" @click="purge(item)" /></span></div>
     </div>
@@ -14,10 +14,12 @@
 import { api } from "boot/axios";
 import { Trash2 } from "lucide-vue-next";
 import { feedback } from "src/lib/feedback";
-import { ref } from "vue";
+import { useMainStore } from "stores/main-store";
+import { computed, ref } from "vue";
 const props = defineProps({ bucket: String });
 const emit = defineEmits(["restored"]);
 const q = feedback;
+const days = computed(() => useMainStore().config.recycleBinDays ?? 30);
 const open = ref(false);
 const items = ref([]);
 const cursor = ref(null);

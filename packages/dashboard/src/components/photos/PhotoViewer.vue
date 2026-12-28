@@ -127,7 +127,7 @@ const taken = computed(() =>
         <button v-if="writable" aria-label="Delete" @click="emit('delete',photo)"><Trash2/></button>
       </header>
       <div class="stage" @touchstart.passive="start=$event.touches[0].clientX" @touchend.passive="touchEnd">
-        <video v-if="url && photo.video" :key="url" :src="url" controls autoplay playsinline @error="failed=true"/>
+        <video v-if="url && photo.video && !failed" :key="url" :src="url" controls autoplay playsinline @error="failed=true"/>
         <img v-else-if="url && !failed" :src="url" :alt="photoName(photo)" :class="{preview:!full}" @error="full && (failed=true)"/>
         <p v-if="failed" class="broken"><ImageOff/>This browser can't show this file. You can download it.</p>
         <span v-else-if="!full" class="spinner" role="status" aria-label="Loading"/>

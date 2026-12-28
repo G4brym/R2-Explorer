@@ -1,4 +1,5 @@
 import { OpenAPIRoute } from "chanfana";
+import { retentionDays } from "../../foundation/config";
 import { admin, grants } from "../../foundation/permissions";
 import { settings } from "../../foundation/settings";
 import type { AppContext } from "../../types";
@@ -51,6 +52,7 @@ export class GetInfo extends OpenAPIRoute {
 					(!!permissions && !buckets.some((b) => b.writePrefixes?.length)),
 				public: config.public === true,
 				recycleBin: !!config.recycleBin,
+				recycleBinDays: retentionDays(config),
 				showHiddenFiles: !!config.showHiddenFiles,
 				searchIndex: !!config.searchIndex,
 				apps: {

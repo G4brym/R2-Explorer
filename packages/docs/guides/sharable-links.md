@@ -18,8 +18,8 @@ With Sharable Links, you can:
 
 When you create a sharable link:
 
-1. R2 Explorer generates a unique 10-character share ID
-2. Share metadata is stored in your R2 bucket under `.r2-explorer/sharable-links/`
+1. R2 Explorer generates a unique share ID
+2. The link settings are stored in the D1 database
 3. A public URL is created: `https://your-domain.com/share/{shareId}`
 4. Anyone with the link can access the file (subject to your security settings)
 
@@ -96,9 +96,9 @@ When a link expires, anyone attempting to access it receives a `410 Gone` respon
 
 Add an extra layer of security:
 
-- **Format**: Plain text string (automatically hashed with SHA-256)
+- **Format**: Plain text string (automatically hashed with PBKDF2)
 - **Access**: Users must provide `?password=yourpassword` in the URL
-- **Security**: Passwords are never stored in plain text
+- **Security**: Passwords are never stored in plain text. After 10 wrong attempts a visitor has to wait 15 minutes
 
 **Example usage:**
 ```
@@ -163,7 +163,7 @@ curl -X DELETE https://your-domain.com/api/buckets/{bucket}/share/{shareId}
 ```
 
 When a link is revoked:
-- The share metadata is deleted from R2
+- The link is deleted from the database
 - The public URL immediately returns `404 Not Found`
 - The original file remains untouched in your bucket
 
@@ -205,6 +205,7 @@ When a link is revoked:
 - `403 Forbidden` - Download limit exceeded
 - `404 Not Found` - Share ID doesn't exist or was revoked
 - `410 Gone` - Share link has expired
+- `429 Too Many Requests` - Too many wrong passwords, wait 15 minutes
 
 ### List Share Links
 
@@ -250,18 +251,9 @@ When a link is revoked:
 
 ### Password Security
 
-- Passwords are hashed with SHA-256 before storage
-- Never stored in plain text in your R2 bucket
+- Passwords are hashed with PBKDF2 and a random salt before storage
+- Never stored in plain text
 - Use strong passwords for sensitive files
-
-### Storage Location
-
-Share metadata is stored at:
-```
-.r2-explorer/sharable-links/{shareId}.json
-```
-
-This prefix is hidden from the dashboard UI by default.
 
 ### Best Practices
 
@@ -316,7 +308,7 @@ Create permanent public links (no restrictions):
 **Possible causes:**
 - Share ID is incorrect
 - Link was revoked/deleted
-- File was deleted from R2 (but share metadata still exists)
+- File was deleted from R2 (but the share still exists)
 
 **Solution:** Verify the share ID in the Share Links Manager
 
@@ -397,41 +389,8 @@ for share in shares['shares']:
     print(f"{share['key']}: {share['shareUrl']}")
 ```
 
-## Technical Details
-
-### Share ID Generation
-
-- 10 characters long
-- Alphanumeric (a-z, A-Z, 0-9)
-- Cryptographically random
-- ~3.6 trillion possible combinations
-
-### Metadata Storage Format
-
-Share metadata JSON structure:
-```json
-{
-  "shareId": "abc123xyz9",
-  "bucket": "my-bucket",
-  "key": "documents/report.pdf",
-  "createdAt": 1735570800000,
-  "expiresAt": 1735574400000,
-  "passwordHash": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
-  "maxDownloads": 10,
-  "currentDownloads": 0
-}
-```
-
-### Performance
-
-- Share link lookups scan all buckets to find the share metadata
-- For optimal performance with many buckets, consider organizing shares
-- Metadata files are small (~500 bytes) and cached by R2
-
 ## Limitations
 
-- Share IDs must be unique across all buckets
-- Maximum of 1 million share links per R2 account (R2 object limit per prefix)
 - No built-in preview for shared files (direct download only)
 - Download counter increments on request, not completed download
 

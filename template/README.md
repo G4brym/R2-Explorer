@@ -10,7 +10,8 @@ You can read the full [documentation here](https://r2explorer.com/).
    for the [R2 storage](https://developers.cloudflare.com/r2/pricing/).
 2. Clone this project and install dependencies with `npm install`
 3. Run `wrangler login` to login to your Cloudflare account in wrangler
-4. Run `wrangler deploy` to publish to Cloudflare Workers
+4. Run `wrangler deploy` to publish to Cloudflare Workers, this also creates the D1 database
+5. Run `wrangler secret put PASSWORD` to choose the password of the `admin` user. Until then the access is blocked
 
 ### Optional Steps
 

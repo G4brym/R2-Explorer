@@ -1,67 +1,74 @@
 # Security
 
-## Basic Auth
+Access is blocked until you choose one of these options.
 
-Basic Auth was added in the `v1.0.2`, with support for multiple users.
+## Username and password
 
-To enable this feature, update your `src/index.ts` file with the desired usernames and passwords.
-
-```ts
-import { R2Explorer } from 'r2-explorer';
-
-export default R2Explorer({ readonly: false, basicAuth: [{
-    username: 'teste',
-    password: 'abc'
-  },{
-    username: 'anotherUser',
-    password: '123567'
-  }]
-});
-```
-
-After this, just deploy your application normally with:
+Create a secret for each password, so it never goes into your code:
 
 ```bash
-wrangler deploy
+npx wrangler secret put PASSWORD
 ```
 
----
-
-You can also define just a single user like this:
+Then use it in your `src/index.ts` file:
 
 ```ts
 import { R2Explorer } from 'r2-explorer';
 
-export default R2Explorer({ readonly: false, basicAuth: {
-    username: 'anotherUser',
-    password: '123567'
-  }
-});
+export default R2Explorer((env) => ({
+  readonly: false,
+  auth: { users: { username: 'admin', password: env.PASSWORD } },
+}));
 ```
 
+For more than one person, use a list:
 
-## Authenticating with Cloudflare Access
+```ts
+auth: {
+  users: [
+    { username: 'admin', password: env.ADMIN_PASSWORD },
+    { username: 'anna', password: env.ANNA_PASSWORD },
+  ],
+},
+```
 
-In order to enable Cloudflare Access authentication, you only need to get your team name.
+## Cloudflare Access
 
-You can find the team name, in the Zero trust dashboard -> Settings -> Custom Pages -> Team domain.
+You need two values from the Zero Trust dashboard:
 
-In my account the team name is `r2explorer`.
+- **Team name:** in Settings -> Custom Pages -> Team domain.
+- **Audience:** the **AUD tag** of the Access application that protects your R2 Explorer.
 
 ![Cloudflare Zero Trust Dashboard](/assets/cloudflare-access.png)
 
----
-
-Now update your `src/index.ts` file with the team name, like this:
-
 ```ts
 import { R2Explorer } from 'r2-explorer';
 
-export default R2Explorer({ readonly: false, cfAccessTeamName: 'r2explorer' });
+export default R2Explorer({
+  readonly: false,
+  auth: { access: { team: 'r2explorer', audience: 'your-aud-tag' } },
+});
 ```
 
-After this, just deploy your application normally with:
+## Public access
 
-```bash
-wrangler deploy
+:::danger
+Anyone with the URL can read every file in your buckets. With `readonly: false`, they can also change and delete them.
+:::
+
+```ts
+export default R2Explorer({ public: true });
+```
+
+To make only some folders public, configure `auth` and add a `permissions` entry with `public: true`:
+
+```ts
+export default R2Explorer((env) => ({
+  readonly: false,
+  auth: { users: { username: 'admin', password: env.PASSWORD } },
+  permissions: [
+    { bucket: 'MY_BUCKET', role: 'admin', user: 'admin' },
+    { bucket: 'MY_BUCKET', role: 'reader', public: true, prefix: 'catalog/' },
+  ],
+}));
 ```

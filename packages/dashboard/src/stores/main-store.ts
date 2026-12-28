@@ -11,6 +11,7 @@ type Settings = {
 	readonly?: boolean;
 	public?: boolean;
 	recycleBin?: boolean;
+	recycleBinDays?: number;
 	apps?: { notes?: false | { folder: string }; photos?: boolean };
 	showHiddenFiles?: boolean;
 };

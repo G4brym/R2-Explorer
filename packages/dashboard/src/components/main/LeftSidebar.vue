@@ -10,7 +10,7 @@
     </div>
     <nav @click="$emit('navigate')">
       <button :class="{current:selectedApp==='files'&&!$route.query.view}" @click="gotoFiles"><Files/>Files</button>
-      <button v-for="item in views" :key="item.name" :class="{current:$route.query.view===item.name}" @click="changeApp('files',item.name)"><component :is="item.icon"/>{{item.label}}</button>
+      <button v-for="item in views" :key="item.name" :class="{current:selectedApp==='files'&&$route.query.view===item.name}" @click="changeApp('files',item.name)"><component :is="item.icon"/>{{item.label}}</button>
       <RecycleBin v-if="mainStore.config.recycleBin && mainStore.isAdmin(selectedBucket) && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="$bus.emit('fetchFiles')"/>
     </nav>
     <template v-if="apps.length"><div class="side-heading">Apps</div>

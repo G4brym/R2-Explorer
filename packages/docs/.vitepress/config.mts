@@ -17,7 +17,9 @@ export default defineConfig({
       { text: 'Home', link: '/' },
       { text: 'Getting Started', link: '/getting-started/creating-a-new-project' },
       { text: 'Guides', items: [
-        { text: 'Email Explorer', link: '/guides/setup-email-explorer/' },
+        { text: 'Migrating to 2.0', link: '/guides/migrating-to-2.0' },
+        { text: 'Photos', link: '/guides/photos' },
+        { text: 'Notes', link: '/guides/notes' },
         { text: 'Sharable Links', link: '/guides/sharable-links' },
         { text: 'Resumable Uploads', link: '/guides/resumable-uploads' },
       ]},
@@ -38,7 +40,9 @@ export default defineConfig({
         {
           text: 'Guides',
           items: [
-            { text: 'Setup Email Explorer', link: '/guides/setup-email-explorer' },
+            { text: 'Migrating to 2.0', link: '/guides/migrating-to-2.0' },
+            { text: 'Photos', link: '/guides/photos' },
+            { text: 'Notes', link: '/guides/notes' },
             { text: 'Sharable Links', link: '/guides/sharable-links' },
             { text: 'Resumable Uploads', link: '/guides/resumable-uploads' },
             { text: 'Troubleshooting', link: '/guides/troubleshooting' },

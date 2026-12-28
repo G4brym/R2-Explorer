@@ -8,3 +8,13 @@ assets = { directory = "node_modules/r2-explorer/dashboard", binding = "ASSETS",
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "bucket"
+
+
+# Shares, albums, favorites and indexes. Created on the first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "r2-explorer"
+
+# Cleans the recycle bin and looks for new photos, once per hour.
+[triggers]
+crons = ["0 * * * *"]

@@ -1,5 +1,9 @@
 # Update your project
 
+:::warning
+Updating from version 1? Follow the [migration guide](/guides/migrating-to-2.0.md) first.
+:::
+
 R2 Explorer receives updates regularly, you will be prompted to update your application inside your
 instance, in the bottom left connor, like this:
 
