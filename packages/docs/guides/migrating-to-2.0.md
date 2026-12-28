@@ -11,7 +11,10 @@ Do this together with the next steps. Version 1 ignores the new `auth` setting a
 
 ```bash
 npm install r2-explorer@beta # or @latest, when 2.0 is no longer a beta
+npm install -D wrangler@latest
 ```
+
+Older versions of wrangler can't create the database and stop with `must have a "database_id" field`.
 
 ## 2. Add the database
 

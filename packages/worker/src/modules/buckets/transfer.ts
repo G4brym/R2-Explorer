@@ -2,7 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { retentionDays } from "../../foundation/config";
 import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { photoMoved, photosDeleted } from "../photos/index";
+import { photoAdded, photoMoved, photosDeleted } from "../photos/index";
 
 export const trashPrefix = ".r2-explorer/trash/";
 
@@ -93,11 +93,13 @@ export async function transfer(
 const longEntry = "~long";
 const maxKeyBytes = 1024;
 
-/** Looks like a UUID, but sorts the newest first: R2 lists by name. */
-function trashId() {
-	const time = (0xffffffffffff - Date.now()).toString(16).padStart(12, "0");
-	return `${time.slice(0, 8)}-${time.slice(8)}${crypto.randomUUID().slice(13)}`;
+/** Entries sort the newest first, because R2 lists by name. */
+function trashTime(time: number) {
+	const hex = (0xffffffffffff - time).toString(16).padStart(12, "0");
+	return `${hex.slice(0, 8)}-${hex.slice(8)}`;
 }
+/** Looks like a UUID. */
+const trashId = () => trashTime(Date.now()) + crypto.randomUUID().slice(13);
 
 export async function moveToTrash(bucket: R2Bucket, key: string) {
 	const entry = trashPrefix + trashId();
@@ -134,7 +136,11 @@ export async function trash(c: AppContext) {
 	if (c.req.method === "GET") {
 		// Also works for people that didn't add the scheduled maintenance
 		if (!c.req.query("cursor") && !c.get("config").readonly)
-			await purgeTrash(c.env.DB, bucket, name, retentionDays(c.get("config")));
+			await purgeTrash(c.env.DB, bucket, name, retentionDays(c.get("config")), {
+				startAfter:
+					trashPrefix +
+					trashTime(Date.now() - retentionDays(c.get("config")) * 864e5),
+			});
 		const page = await bucket.list({
 			prefix: trashPrefix,
 			cursor: c.req.query("cursor"),
@@ -168,8 +174,14 @@ export async function trash(c: AppContext) {
 		await bucket.delete(trashPrefix + id);
 		await photosDeleted(c.env.DB, bucket, name, [trashPrefix + id]);
 	} else {
-		await transfer(bucket, trashPrefix + id, original.key, true);
+		const restored = await transfer(
+			bucket,
+			trashPrefix + id,
+			original.key,
+			true,
+		);
 		await photoMoved(c.env.DB, bucket, name, trashPrefix + id, original.key);
+		await photoAdded(c, name, restored);
 	}
 	if (original.name) await bucket.delete(original.name);
 	return c.json({ success: true });
@@ -181,10 +193,10 @@ export async function purgeTrash(
 	bucket: R2Bucket,
 	name: string,
 	days: number,
-	cursor?: string,
+	from: { cursor?: string; startAfter?: string } = {},
 ) {
 	const limit = Date.now() - days * 24 * 60 * 60 * 1000;
-	const page = await bucket.list({ prefix: trashPrefix, cursor });
+	const page = await bucket.list({ prefix: trashPrefix, ...from });
 	const keys = page.objects
 		.filter((o) => o.uploaded.getTime() < limit)
 		.map((o) => o.key);

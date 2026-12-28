@@ -71,6 +71,30 @@ async function photoFolders(
 	};
 }
 
+/** Shows a file of the library right away, without waiting for the next scan. */
+export async function photoAdded(
+	c: AppContext,
+	name: string,
+	object: R2Object,
+) {
+	const config = c.get("config");
+	if (config.apps?.photos === false || !isPhoto(object.key)) return;
+	try {
+		const { all } = await photoFolders(c.env.DB, name, config);
+		if (all.some((folder) => object.key.startsWith(folder)))
+			await indexPhotos(
+				c.env.DB,
+				c.env[name],
+				name,
+				[object],
+				String(Date.now()),
+			);
+	} catch (error) {
+		// The file is saved, a scan fixes the index
+		console.error("[r2-explorer] Photo index not updated", error);
+	}
+}
+
 /** Files moved in the app keep their albums, also when sent to the trash. */
 export async function photoMoved(
 	db: D1Database,

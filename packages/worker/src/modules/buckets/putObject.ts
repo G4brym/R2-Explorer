@@ -4,6 +4,7 @@ import { z } from "zod";
 import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { photoAdded } from "../photos/index";
 
 export class PutObject extends OpenAPIRoute {
 	schema = {
@@ -30,6 +31,10 @@ export class PutObject extends OpenAPIRoute {
 					.enum(["true", "false"])
 					.optional()
 					.describe("Answer 409 instead of replacing a file"),
+				etag: z
+					.string()
+					.optional()
+					.describe("Answer 409 when the file is no longer this version"),
 				customMetadata: z
 					.string()
 					.nullable()
@@ -91,10 +96,17 @@ export class PutObject extends OpenAPIRoute {
 			onlyIf:
 				data.query.createOnly === "true"
 					? new Headers({ "If-None-Match": "*" })
-					: undefined,
+					: data.query.etag
+						? { etagMatches: data.query.etag }
+						: undefined,
 		});
 		if (!saved)
-			throw new HTTPException(409, { message: "Destination already exists" });
+			throw new HTTPException(409, {
+				message: data.query.etag
+					? "This file was changed elsewhere"
+					: "Destination already exists",
+			});
+		await photoAdded(c, bucketName, saved);
 		return saved;
 	}
 }

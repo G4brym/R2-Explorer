@@ -16,6 +16,7 @@ import { serveObject } from "../buckets/getObject";
 import { listShares } from "../buckets/listShares";
 import { moveObject } from "../buckets/moveObject";
 import { transfer, write } from "../buckets/transfer";
+import { photoAdded } from "../photos/index";
 import { isBucket } from "../shares";
 import { jsonBody } from "./body";
 import { createToken, deleteToken, listTokens } from "./tokens";
@@ -37,7 +38,7 @@ const codes: Record<number, string> = {
 };
 
 /** R2 errors that aren't failures of the server, by the number in the message. */
-const r2Errors: Record<string, [number, string]> = {
+const r2Errors: Record<string, [400 | 404 | 429, string]> = {
 	10007: [404, "File not found"],
 	10011: [400, "Every part except the last needs at least 5 MB"],
 	10012: [400, "The metadata is too large, the limit is 8192 bytes"],
@@ -49,6 +50,11 @@ const r2Errors: Record<string, [number, string]> = {
 	10058: [429, "Too many requests, try again in a moment"],
 	100100: [400, "The file is too large"],
 };
+
+export const r2Error = (error: unknown) =>
+	error instanceof Error
+		? r2Errors[/\((\d+)\)\s*$/.exec(error.message)?.[1] ?? ""]
+		: undefined;
 
 export const errorBody = (code: string, message: string) => ({
 	error: { code, message },
@@ -72,12 +78,7 @@ export const apiErrors: MiddlewareHandler<Env> = async (c, next) => {
 			status = 403;
 		}
 	} catch {}
-	const known =
-		r2Errors[/\((\d+)\)\s*$/.exec(c.error?.message ?? "")?.[1] ?? ""];
-	if (status >= 500 && known) {
-		[status, message] = known;
-		code = codes[status];
-	} else if (status >= 500) {
+	if (status >= 500) {
 		code = "internal_error";
 		message = "Something went wrong, try again";
 	}
@@ -230,6 +231,7 @@ async function putObject(c: AppContext) {
 		onlyIf: [...onlyIf].length ? onlyIf : undefined,
 	});
 	if (!saved) return fail(412, "The file doesn't match the condition");
+	await photoAdded(c, bucket, saved);
 	return c.json(describe(saved), 201);
 }
 
@@ -312,9 +314,9 @@ export function registerApi(app: Hono<Env>) {
 		const { from, to, replace } = await jsonBody(c, destination);
 		requireKey(c, name(c), from, false);
 		requireKey(c, name(c), to);
-		return c.json(
-			describe(await transfer(c.env[name(c)], from, to, false, replace)),
-		);
+		const copy = await transfer(c.env[name(c)], from, to, false, replace);
+		await photoAdded(c, name(c), copy);
+		return c.json(describe(copy));
 	});
 	app.post(`${base}/move`, async (c) => {
 		const { from, to, replace } = await jsonBody(c, destination);
@@ -358,7 +360,9 @@ export function registerApi(app: Hono<Env>) {
 		// Can't be atomic, R2 has no conditional multipart uploads
 		if (!data.replace && (await c.env[name(c)].head(data.key)))
 			fail(409, "Destination already exists");
-		return c.json(describe(await target.complete(data.parts)));
+		const saved = await target.complete(data.parts);
+		await photoAdded(c, name(c), saved);
+		return c.json(describe(saved));
 	});
 	app.delete(`${base}/uploads/:id`, async (c) => {
 		const target = resume(c, c.req.query("key") ?? "");

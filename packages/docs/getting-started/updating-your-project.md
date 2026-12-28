@@ -14,8 +14,12 @@ instance, in the bottom left connor, like this:
 In order to update your application, just run:
 
 ```bash
-npm install r2-explorer@latest --save
+npm install r2-explorer@beta --save
 ```
+
+:::danger Until 2.0 is final
+Don't use `@latest` with a 2.0 beta. It installs version 1, which ignores `auth` and leaves your files public.
+:::
 
 Then proceed to deploy your application:
 ```bash

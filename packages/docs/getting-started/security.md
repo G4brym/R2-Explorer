@@ -77,3 +77,7 @@ export default R2Explorer((env) => ({
   ],
 }));
 ```
+
+With `auth.users`, visitors see a **Sign in** link. With Cloudflare Access there is no such link: Access must let visitors
+through with a **Bypass** policy, and nobody is asked to sign in. Use a second hostname, protected by an **Allow** policy, for
+the people that need to sign in.

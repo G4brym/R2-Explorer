@@ -23,8 +23,10 @@ You can read the full [documentation here](https://r2explorer.com/).
 Install latest version
 
 ```bash
-npm install r2-explorer@latest --save
+npm install r2-explorer@beta --save
 ```
+
+Until 2.0 is final, don't use `@latest`: it installs version 1, which ignores `auth` and leaves your files public.
 
 Deploy to Cloudflare Workers
 

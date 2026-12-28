@@ -23,6 +23,8 @@ When you create a sharable link:
 3. A public URL is created: `https://your-domain.com/share/{shareId}`
 4. Anyone with the link can access the file (subject to your security settings)
 
+When you rename or move a shared file or folder in R2 Explorer, its links keep working.
+
 The actual file remains in your R2 bucket - the share link provides controlled, temporary access without moving or copying the file.
 
 :::warning Cloudflare Access Users
@@ -49,12 +51,12 @@ This ensures that `/share/*` endpoints are publicly accessible while keeping the
 ### From the Dashboard
 
 1. **Right-click** on any file in your R2 Explorer interface
-2. Select **"Share File"** from the context menu
+2. Select **"Create Share Link"** from the context menu
 3. Configure your share options:
-   - **Expiration Time** (optional): Set when the link expires (in seconds)
+   - **Expiration Time** (optional): Choose when the link expires
    - **Password** (optional): Require a password to access the file
    - **Max Downloads** (optional): Limit how many times the file can be downloaded
-4. Click **"Create Share Link"**
+4. Click **"Create Link"**
 5. Copy the generated URL and share it
 
 ### Via API
@@ -97,7 +99,7 @@ When a link expires, anyone attempting to access it receives a `410 Gone` respon
 Add an extra layer of security:
 
 - **Format**: Plain text string (automatically hashed with PBKDF2)
-- **Access**: Users must provide `?password=yourpassword` in the URL
+- **Access**: The page asks for the password once. Scripts can send `?password=yourpassword` in the URL
 - **Security**: Passwords are never stored in plain text. After 10 wrong attempts a visitor has to wait 15 minutes
 
 **Example usage:**
@@ -138,7 +140,7 @@ The browser will download the file directly with the original filename and conte
 
 From the dashboard:
 1. Navigate to any bucket
-2. Open the **Share Links Manager** (icon in the toolbar)
+2. Click **"Manage Shares"**
 3. View all active shares for files in that bucket
 
 Each entry shows:
@@ -153,7 +155,7 @@ Each entry shows:
 
 To revoke access to a shared file:
 
-1. Open the **Share Links Manager**
+1. Click **"Manage Shares"**
 2. Find the link you want to revoke
 3. Click the **Delete/Revoke** button
 
@@ -310,7 +312,7 @@ Create permanent public links (no restrictions):
 - Link was revoked/deleted
 - File was deleted from R2 (but the share still exists)
 
-**Solution:** Verify the share ID in the Share Links Manager
+**Solution:** Check the link in **"Manage Shares"**, it shows when the file is missing
 
 ### Link Returns 401
 

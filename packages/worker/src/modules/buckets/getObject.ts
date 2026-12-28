@@ -16,6 +16,13 @@ function parseRange(header: string, size: number) {
 	return { offset: start, length: end - start + 1 };
 }
 
+/** The second name is for current browsers, the first one for old tools. */
+export function disposition(path: string) {
+	const name = path.split("/").pop() || "download";
+	const ascii = name.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "'");
+	return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
 /** Answers with the content, honoring `Range`, `If-None-Match` and `HEAD`. */
 export async function serveObject(
 	c: AppContext,
@@ -67,14 +74,7 @@ export async function serveObject(
 			`bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`,
 		);
 
-	const fileName = filePath.split("/").pop() || "download";
-	const asciiFileName = fileName
-		.replace(/[^\x20-\x7E]/g, "_")
-		.replace(/"/g, "'");
-	headers.set(
-		"Content-Disposition",
-		`attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-	);
+	headers.set("Content-Disposition", disposition(filePath));
 
 	if (head) return new Response(null, { headers });
 	if (!("body" in object)) {
@@ -127,7 +127,7 @@ export class GetObject extends OpenAPIRoute {
 					escape(atob(decodeURIComponent(data.params.key))),
 				);
 			} catch {
-				filePath = escape(atob(decodeURIComponent(data.params.key)));
+				throw new HTTPException(400, { message: "Invalid file key" });
 			}
 		}
 

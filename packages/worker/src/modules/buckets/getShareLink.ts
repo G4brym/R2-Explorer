@@ -1,6 +1,8 @@
 import { OpenAPIRoute } from "chanfana";
-import { html } from "hono/html";
+import { getCookie, setCookie } from "hono/cookie";
+import { html, raw } from "hono/html";
 import { HTTPException } from "hono/http-exception";
+import { timingSafeEqual } from "hono/utils/buffer";
 import { z } from "zod";
 import {
 	checkPassword,
@@ -9,6 +11,7 @@ import {
 } from "../../foundation/passwords";
 import type { AppContext } from "../../types";
 import { type Share, isBucket, openShare } from "../shares";
+import { disposition } from "./getObject";
 
 export class GetShareLink extends OpenAPIRoute {
 	schema = {
@@ -59,7 +62,35 @@ export async function postShare(c: AppContext) {
 		password: String(form.password || ""),
 		file: c.req.query("file"),
 		cursor: c.req.query("cursor"),
+		form: true,
 	});
+}
+
+const style =
+	"body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f5f9;color:#20222b}main{width:min(560px,calc(100vw - 32px));box-sizing:border-box;margin:24px 0;padding:28px;background:#fff;border-radius:16px;box-shadow:0 8px 30px #2023300f}h1{font-size:20px;margin:0 0 16px;overflow-wrap:anywhere}input,button{font:inherit;width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid #c9ccd8;background:transparent;color:inherit}label{display:grid;gap:6px;margin-bottom:12px}button{background:#5b4fd6;border-color:#5b4fd6;color:#fff;cursor:pointer}ul{list-style:none;margin:0;padding:0}li a{display:flex;justify-content:space-between;gap:16px;padding:11px 4px;border-top:1px solid #8883;color:inherit;text-decoration:none;overflow-wrap:anywhere}li a:hover{color:#5b4fd6}small{color:#747888;white-space:nowrap}[role=alert]{color:#c22f3d}@media(prefers-color-scheme:dark){body{background:#14151b;color:#eceef6}main{background:#1e2028}li a:hover{color:#a79ffb}[role=alert]{color:#ff8d97}small{color:#9a9eae}}";
+const page = (title: string, body: unknown) =>
+	html`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${title}</title><style>${raw(style)}</style><main><h1>${title}</h1>${body}</main></html>`;
+const passwordPage = (problem = "") =>
+	page(
+		"This link is protected",
+		html`<form method="post">${problem && html`<p role="alert">${problem}</p>`}<label>Password <input type="password" name="password" required autofocus></label><button>Open</button></form>`,
+	);
+
+/** Proves that the password was right, and stops working when it changes. */
+async function pass(share: Share) {
+	const hash = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(`${share.id}:${share.password_hash}`),
+	);
+	return Array.from(new Uint8Array(hash), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+}
+
+function fileSize(bytes: number) {
+	const unit = Math.min(4, Math.floor(Math.log2(bytes || 1) / 10));
+	const value = bytes / 1024 ** unit;
+	return `${unit && value < 10 ? value.toFixed(1) : Math.round(value)} ${["bytes", "KB", "MB", "GB", "TB"][unit]}`;
 }
 function assertAvailable(share: Share) {
 	if (share.expires_at && Date.now() > share.expires_at) {
@@ -146,13 +177,13 @@ async function verifyPassword(c: AppContext, share: Share, password: string) {
 async function serveShare(
 	c: AppContext,
 	shareId: string,
-	query: { password?: string; file?: string; cursor?: string },
+	query: { password?: string; file?: string; cursor?: string; form?: boolean },
 ) {
 	c.header("Cache-Control", "private, no-store");
 	c.header("Referrer-Policy", "no-referrer");
 	c.header(
 		"Content-Security-Policy",
-		"default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+		"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
 	);
 	const share = await openShare(c, shareId);
 	const bucket = share && c.env[share.bucket];
@@ -164,14 +195,28 @@ async function serveShare(
 	assertAvailable(share);
 
 	if (share.password_hash) {
-		if (!query.password) {
-			return c.html(
-				html`<!doctype html><meta charset="utf-8"><title>Protected share</title><form method="post"><label>Password <input type="password" name="password" required></label><button>Open</button></form>`,
-				401,
+		const known = getCookie(c, "share");
+		if (!known || !(await timingSafeEqual(known, await pass(share)))) {
+			if (!query.password) return c.html(passwordPage(), 401);
+			const rejected = await verifyPassword(c, share, query.password).catch(
+				(error) => {
+					if (query.form && error instanceof HTTPException)
+						return c.html(passwordPage(error.message), error.status as 401);
+					throw error;
+				},
 			);
+			if (rejected)
+				return query.form && rejected.status === 429
+					? c.html(passwordPage(await rejected.text()), 429)
+					: rejected;
+			// So the files of a folder don't ask for it again
+			setCookie(c, "share", await pass(share), {
+				path: `/share/${share.id}`,
+				httpOnly: true,
+				sameSite: "Lax",
+				secure: new URL(c.req.url).protocol === "https:",
+			});
 		}
-		const rejected = await verifyPassword(c, share, query.password);
-		if (rejected) return rejected;
 	}
 
 	// Get the actual file before incrementing counter
@@ -180,15 +225,28 @@ async function serveShare(
 	let target = root;
 	if (root.endsWith("/")) {
 		if (!query.file) {
-			const page = await bucket.list({
+			const list = await bucket.list({
 				prefix: root,
 				limit: 100,
 				cursor: query.cursor,
 			});
-			const link = (href: string, label: string) =>
-				html`<li><a href="${href}">${label}</a></li>`;
+			const link = (href: string, label: string, note = "") =>
+				html`<li><a href="${href}">${label}<small>${note}</small></a></li>`;
+			const files = list.objects
+				.filter((o) => !o.key.endsWith("/"))
+				.map((o) => {
+					const path = o.key.slice(root.length);
+					return link(
+						`?file=${encodeURIComponent(path)}`,
+						path,
+						fileSize(o.size),
+					);
+				});
 			return c.html(
-				html`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Shared folder</title><h1>${root}</h1><ul>${page.objects.filter((o) => !o.key.endsWith("/")).map((o) => link(`?file=${encodeURIComponent(o.key.slice(root.length))}`, o.key.slice(root.length)))}${page.truncated ? link(`?cursor=${encodeURIComponent(page.cursor)}`, "Next page") : ""}</ul>`,
+				page(
+					root.split("/").at(-2) || root,
+					html`<ul>${files}${list.truncated ? link(`?cursor=${encodeURIComponent(list.cursor)}`, "Next page") : ""}</ul>${files.length ? "" : html`<p>This folder is empty.</p>`}`,
+				),
 			);
 		}
 		target = root + query.file;
@@ -232,11 +290,9 @@ async function serveShare(
 	headers.set("X-Content-Type-Options", "nosniff");
 
 	// Add content disposition for download
-	const fileName = target.split("/").pop() || "download";
-	headers.set(
-		"Content-Disposition",
-		`attachment; filename="${encodeURIComponent(fileName)}"`,
-	);
+	headers.set("Content-Disposition", disposition(target));
+	const cookie = c.res.headers.get("set-cookie");
+	if (cookie) headers.set("set-cookie", cookie);
 
 	return new Response("body" in file ? (file as R2ObjectBody).body : null, {
 		headers,

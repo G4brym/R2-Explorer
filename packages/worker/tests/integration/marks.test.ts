@@ -1,0 +1,92 @@
+import { createExecutionContext, env } from "cloudflare:test";
+import { expect, it } from "vitest";
+import { R2Explorer } from "../../src";
+import type { R2ExplorerConfig } from "../../src/types";
+
+const bucket = env.MY_TEST_BUCKET_1 as R2Bucket;
+const config: R2ExplorerConfig = {
+	readonly: false,
+	auth: {
+		users: ["ana", "rui"].map((username) => ({ username, password: "x" })),
+	},
+	permissions: [
+		{ bucket: "MY_TEST_BUCKET_1", role: "admin", user: "ana" },
+		{ bucket: "MY_TEST_BUCKET_1", role: "reader", user: "rui", prefix: "p/" },
+	],
+};
+const call = (
+	user: string,
+	path: string,
+	method = "GET",
+	body?: unknown,
+	extra: Partial<R2ExplorerConfig> = {},
+) =>
+	R2Explorer({ ...config, ...extra }).fetch(
+		new Request(`http://localhost/api/buckets/MY_TEST_BUCKET_1${path}`, {
+			method,
+			body: body ? JSON.stringify(body) : undefined,
+			headers: {
+				Authorization: `Basic ${btoa(`${user}:x`)}`,
+				...(body ? { "Content-Type": "application/json" } : {}),
+			},
+		}),
+		env,
+		createExecutionContext(),
+	);
+const marks = async (user: string) =>
+	(await call(user, "/marks")).json<{
+		favorites: string[];
+		recent: string[];
+	}>();
+
+it("keeps favorites and recent files of each person, and follows moves", async () => {
+	await bucket.put("p/a.txt", "a");
+	const save = (user: string, body: unknown, readonly = false) =>
+		call(user, "/marks", "PUT", body, { readonly });
+	expect((await save("ana", { key: "p/a.txt", starred: true })).status).toBe(
+		200,
+	);
+	// Not a change to the files
+	expect(
+		(await save("rui", { key: "p/a.txt", opened: true }, true)).status,
+	).toBe(200);
+	expect((await save("rui", { key: "secret", starred: true })).status).toBe(
+		403,
+	);
+	expect((await save("rui", { key: 1 })).status).toBe(400);
+	expect(await marks("ana")).toEqual({ favorites: ["p/a.txt"], recent: [] });
+	await call("ana", "/move", "POST", {
+		oldKey: btoa("p/a.txt"),
+		newKey: btoa("p/b.txt"),
+	});
+	expect(await marks("ana")).toEqual({ favorites: ["p/b.txt"], recent: [] });
+	expect(await marks("rui")).toEqual({ favorites: [], recent: ["p/b.txt"] });
+	await save("ana", { key: "p/b.txt", starred: false });
+	expect(await marks("ana")).toEqual({ favorites: [], recent: [] });
+	for (let i = 0; i < 32; i++)
+		await save("ana", { key: `p/${i}`, opened: true });
+	expect((await marks("ana")).recent).toHaveLength(30);
+});
+
+it("shows photos copied or uploaded to the library, without a scan", async () => {
+	await bucket.put("x.jpg", "x");
+	await call("ana", "/copy", "POST", {
+		sourceKey: btoa("x.jpg"),
+		destinationKey: btoa("Photos/x.jpg"),
+	});
+	const { photos } = await (await call("ana", "/photos")).json<{
+		photos: { key: string }[];
+	}>();
+	expect(photos.map((photo) => photo.key)).toEqual(["Photos/x.jpg"]);
+});
+
+it("answers 404 when an app is turned off", async () => {
+	for (const path of ["/notes", "/notes/file?key=a", "/photos", "/albums"]) {
+		const response = await call("ana", path, "GET", undefined, {
+			apps: { notes: false, photos: false },
+		});
+		expect(response.status).toBe(404);
+		await response.text();
+	}
+	expect((await call("ana", "/ã")).status).toBe(400);
+});

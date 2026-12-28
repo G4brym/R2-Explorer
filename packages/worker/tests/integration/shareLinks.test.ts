@@ -239,10 +239,11 @@ describe("Share Links Endpoints", () => {
 			const request = createTestRequest(
 				`/api/buckets/MY_TEST_BUCKET_1/${encodedKey}/share`,
 				"POST",
-				{ expiresIn: -1 }, // Already expired
+				{ expiresIn: 60 },
 			);
 			const response = await app.fetch(request, env, createExecutionContext());
 			const body = (await response.json()) as { shareId: string };
+			await env.DB.prepare("UPDATE shares SET expires_at=1").run();
 
 			// Try to access expired share
 			const accessRequest = new Request(
@@ -418,9 +419,10 @@ describe("Share Links Endpoints", () => {
 			const request = createTestRequest(
 				`/api/buckets/MY_TEST_BUCKET_1/${encodedKey}/share`,
 				"POST",
-				{ expiresIn: -1 },
+				{ expiresIn: 60 },
 			);
 			await app.fetch(request, env, createExecutionContext());
+			await env.DB.prepare("UPDATE shares SET expires_at=1").run();
 
 			// List shares
 			const listRequest = createTestRequest(

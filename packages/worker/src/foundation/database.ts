@@ -20,6 +20,11 @@ const migrations = [
 		"CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,name TEXT NOT NULL,user TEXT NOT NULL,role TEXT NOT NULL,bucket TEXT NOT NULL,prefix TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER,used_at INTEGER)",
 		"CREATE INDEX IF NOT EXISTS tokens_by_user ON tokens(user,created_at)",
 	],
+	[
+		"CREATE TABLE IF NOT EXISTS file_marks(user TEXT,bucket TEXT,key TEXT,starred INTEGER NOT NULL DEFAULT 0,opened INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user,bucket,key))",
+		"CREATE INDEX IF NOT EXISTS marks_by_key ON file_marks(bucket,key)",
+		"CREATE INDEX IF NOT EXISTS shares_by_key ON shares(bucket,key)",
+	],
 ];
 
 export async function migrate(db: D1Database) {

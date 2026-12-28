@@ -128,7 +128,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ### File recovery
 
-Deleted objects move to `.r2-explorer/trash/` and can be restored for 30 days. Change it with `recycleBin: { retentionDays: 7 }`, or delete immediately with `recycleBin: false`. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Old copies are removed by the cron trigger, or when the recycle bin is opened. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
+Deleted objects move to `.r2-explorer/trash/` and can be restored for 30 days. Change it with `recycleBin: { retentionDays: 7 }`, or delete immediately with `recycleBin: false`. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Old copies are removed by the cron trigger, or when the recycle bin is opened. Do not enable on public buckets with confidential data. This is not a backup. In-place edits and files you choose to replace are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
 
 ### Advanced search
 

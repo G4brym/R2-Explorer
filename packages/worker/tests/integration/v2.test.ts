@@ -447,3 +447,103 @@ it("lists the last deleted files first", async () => {
 	expect(items.map((item) => item.key)).toEqual(["c", "b", "a"]);
 	expect(items[0].id).toMatch(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\//);
 });
+
+it("cleans the expired files when the recycle bin opens, behind many new ones", async () => {
+	const limit = 0xffffffffffff;
+	const entry = (age: number) => {
+		const time = (limit - (Date.now() - age * 864e5)).toString(16);
+		return `.r2-explorer/trash/${time.slice(0, 8)}-${time.slice(8)}-4000-8000-000000000000/a`;
+	};
+	await bucket.put(entry(40), "old");
+	await bucket.put(entry(1), "new");
+	// The date of the object can't be changed, look at the listing instead
+	const list = vi.spyOn(bucket, "list");
+	await (await call(`${api}/trash`)).text();
+	expect(list.mock.calls[0]?.[0]?.startAfter ?? "").toMatch(
+		/^\.r2-explorer\/trash\/[a-f0-9]{8}-[a-f0-9]{4}$/,
+	);
+	const from = String(list.mock.calls[0]?.[0]?.startAfter);
+	expect(from > entry(1) && from < entry(40)).toBe(true);
+	vi.restoreAllMocks();
+});
+
+it("keeps links when files and folders move, and says when one is missing", async () => {
+	await bucket.put("a/one.txt", "1");
+	await bucket.put("a/b/two.txt", "2");
+	const share = async (key: string) =>
+		(
+			await (
+				await call(`${api}/${btoa(key)}/share`, "POST", {})
+			).json<{
+				shareId: string;
+			}>()
+		).shareId;
+	const ids = [await share("a/one.txt"), await share("a/b/")];
+	const move = (oldKey: string, newKey: string) =>
+		call(`${api}/move`, "POST", { oldKey: btoa(oldKey), newKey: btoa(newKey) });
+	expect((await move("a/one.txt", "c/one.txt")).status).toBe(200);
+	expect((await move("a/b/two.txt", "c/b/two.txt")).status).toBe(200);
+	expect((await move("a/", "c/")).status).toBe(200);
+	const list = async () =>
+		(
+			await (
+				await call(`${api}/shares`)
+			).json<{
+				shares: { shareId: string; key: string; missing: boolean }[];
+			}>()
+		).shares;
+	const shares = await list();
+	expect(ids.map((id) => shares.find((s) => s.shareId === id)?.key)).toEqual([
+		"c/one.txt",
+		"c/b/",
+	]);
+	expect(shares.some((s) => s.missing)).toBe(false);
+	await bucket.delete("c/one.txt");
+	expect((await list()).filter((s) => s.missing).map((s) => s.key)).toEqual([
+		"c/one.txt",
+	]);
+});
+
+it("asks for the password once, and again when it's wrong", async () => {
+	await bucket.put("f/relatório.txt", "x");
+	const { shareId } = await (
+		await call(`${api}/${btoa("f/")}/share`, "POST", { password: "right" })
+	).json<{ shareId: string }>();
+	const open = (init: RequestInit = {}, query = "") =>
+		R2Explorer({ public: true }).fetch(
+			new Request(`http://localhost/share/${shareId}${query}`, init),
+			env,
+			createExecutionContext(),
+		);
+	const send = (password: string) =>
+		open({ method: "POST", body: new URLSearchParams({ password }) });
+	const wrong = await send("no");
+	expect(wrong.status).toBe(401);
+	expect(await wrong.text()).toMatch(
+		/Incorrect password.*<form|<form.*Incorrect password/s,
+	);
+	const right = await send("right");
+	const cookie = right.headers.get("set-cookie")?.split(";")[0] ?? "";
+	expect(await right.text()).toContain("relatório.txt");
+	const query = `?file=${encodeURIComponent("relatório.txt")}`;
+	const file = await open({ headers: { cookie } }, query);
+	expect(file.headers.get("content-disposition")).toContain(
+		"filename*=UTF-8''relat%C3%B3rio.txt",
+	);
+	expect(await file.text()).toBe("x");
+	const other = await open({ headers: { cookie: "share=abc" } }, query);
+	expect(other.status).toBe(401);
+	await other.text();
+});
+
+it("rejects invalid limits and changes made over another version", async () => {
+	const first = await bucket.put("a.txt", "a");
+	for (const options of [{ expiresIn: -5 }, { maxDownloads: -1 }])
+		expect(
+			(await call(`${api}/${btoa("a.txt")}/share`, "POST", options)).status,
+		).toBe(400);
+	const save = (etag: string) =>
+		call(`${api}/upload?key=${btoa("a.txt")}&etag=${etag}`, "POST", "mine");
+	expect((await save(first.etag)).status).toBe(200);
+	expect((await save(first.etag)).status).toBe(409);
+});

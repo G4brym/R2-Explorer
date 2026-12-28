@@ -14,7 +14,12 @@ import { configProblem, retentionDays } from "./foundation/config";
 import { migrate } from "./foundation/database";
 import { readOnlyMiddleware } from "./foundation/middlewares/readonly";
 import { settings } from "./foundation/settings";
-import { apiErrors, errorBody, registerApi } from "./modules/api/index";
+import {
+	apiErrors,
+	errorBody,
+	r2Error,
+	registerApi,
+} from "./modules/api/index";
 import { tokenAuth } from "./modules/api/tokens";
 import { CopyObject } from "./modules/buckets/copyObject";
 import { CreateFolder } from "./modules/buckets/createFolder";
@@ -36,6 +41,7 @@ import { PutObject } from "./modules/buckets/putObject";
 import { indexBucket, searchFiles } from "./modules/buckets/search";
 import { purgeTrash, trash } from "./modules/buckets/transfer";
 import { dashboardIndex, dashboardRedirect } from "./modules/dashboard";
+import { listMarks, saveMark } from "./modules/marks";
 import { registerNotes } from "./modules/notes/index";
 import { registerPhotos, scanPhotos } from "./modules/photos/index";
 import { GetInfo } from "./modules/server/getInfo";
@@ -192,10 +198,30 @@ function createApp(config: R2ExplorerConfig) {
 		await next();
 	});
 
+	app.onError((error, c) => {
+		if (error instanceof HTTPException) return error.getResponse();
+		const known = r2Error(error);
+		if (known) return c.text(known[1], known[0]);
+		console.error(error);
+		return c.text("Internal Server Error", 500);
+	});
+
 	registerApi(app);
 	openapi.get("/api/server/config", GetInfo);
+	app.get("/api/buckets/:bucket/marks", listMarks);
+	app.put("/api/buckets/:bucket/marks", saveMark);
+	const off = () => {
+		throw new HTTPException(404, { message: "This app is turned off" });
+	};
 	if (config.apps?.notes !== false) registerNotes(app);
+	else
+		app
+			.all("/api/buckets/:bucket/notes", off)
+			.all("/api/buckets/:bucket/notes/*", off);
 	if (config.apps?.photos !== false) registerPhotos(app);
+	else
+		for (const path of ["photos", "photos/*", "albums", "albums/*"])
+			app.all(`/api/buckets/:bucket/${path}`, off);
 	app.get("/api/buckets/:bucket/search/files", searchFiles);
 	app.get("/api/buckets/:bucket/trash", trash);
 	app.post("/api/buckets/:bucket/trash", trash);
@@ -310,7 +336,7 @@ export function R2Explorer(input: ConfigInput = {}) {
 								bucket,
 								name,
 								retentionDays(config),
-								cursor,
+								{ cursor },
 							);
 					}
 					if (config.searchIndex)

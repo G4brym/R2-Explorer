@@ -69,6 +69,7 @@ export class ListShares extends OpenAPIRoute {
 									createdAt: z.number(),
 									isExpired: z.boolean(),
 									hasPassword: z.boolean(),
+									missing: z.boolean().describe("The file no longer exists"),
 								}),
 							),
 							cursor: z
@@ -95,6 +96,23 @@ export class ListShares extends OpenAPIRoute {
 			});
 		}
 
-		return c.json(await listShares(c, bucketName, data.query.cursor));
+		const { shares, cursor } = await listShares(
+			c,
+			bucketName,
+			data.query.cursor,
+		);
+		const exists = async (key: string) =>
+			key.endsWith("/")
+				? (await bucket.list({ prefix: key, limit: 1 })).objects.length > 0
+				: !!(await bucket.head(key));
+		return c.json({
+			shares: await Promise.all(
+				shares.map(async (share) => ({
+					...share,
+					missing: !(await exists(share.key)),
+				})),
+			),
+			cursor,
+		});
 	}
 }
