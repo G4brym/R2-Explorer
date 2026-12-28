@@ -1,101 +1,57 @@
 <template>
-  <template v-if="this.file">
-  <div>
-    <q-card>
-      <q-card-section class="bg-grey-2 text-black" vertical>
-          <q-btn-group unelevated>
-            <q-btn push icon="arrow_back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}">
-              <q-tooltip>Back</q-tooltip>
-            </q-btn>
-<!--            <q-btn push icon="chevron_left">-->
-<!--              <q-tooltip>More recent</q-tooltip>-->
-<!--            </q-btn>-->
-<!--            <q-btn push icon="chevron_right">-->
-<!--              <q-tooltip>More older</q-tooltip>-->
-<!--            </q-btn>-->
-            <template v-if="fileHead">
-              <q-btn push icon="mark_email_unread" @click="markAsUnread" v-if="fileHead.customMetadata.read === 'true'">
-                <q-tooltip>Mark email as unread</q-tooltip>
-              </q-btn>
-              <q-btn push icon="mark_email_read" @click="markAsRead" v-else>
-                <q-tooltip>Mark email as read</q-tooltip>
-              </q-btn>
-            </template>
-          </q-btn-group>
-      </q-card-section>
-
-      <q-card-section vertical>
-        <h5 class="font-18 q-my-none">{{ file.subject }}</h5>
-      </q-card-section>
-
-      <q-card-section horizontal class="q-px-sm">
-        <div class="d-flex row">
-          <q-icon name="account_circle" size="xl" class="q-mr-sm"/>
-          <div class="d-flex column">
-            <span>{{ file.from.name }} <small class="text-muted">&lt;{{ file.from.address }}></small></span>
-            <span>to {{ file.to[0].address }}</span>
+  <section class="browser email">
+    <template v-if="file">
+      <div class="flex gap-2 mb-5">
+        <UiAction round icon="arrow_back" aria-label="Back" :to="{ name: `email-folder`, params: { bucket: $route.params.bucket, folder: $route.params.folder }}"/>
+        <template v-if="fileHead">
+          <UiAction v-if="fileHead.customMetadata.read === 'true'" round icon="mark_email_unread" aria-label="Mark email as unread" @click="markAsUnread"/>
+          <UiAction v-else round icon="mark_email_read" aria-label="Mark email as read" @click="markAsRead"/>
+        </template>
+      </div>
+      <h1 class="break-words">{{ file.subject }}</h1>
+      <header class="email-meta">
+        <div class="min-w-0 break-words">
+          <div><strong>{{ file.from.name }}</strong> <span class="muted">&lt;{{ file.from.address }}&gt;</span></div>
+          <div class="muted">to {{ file.to[0]?.address }}</div>
+        </div>
+        <time class="muted" :datetime="file.date">{{ new Date(file.date).toLocaleString() }}</time>
+      </header>
+      <iframe v-if="srcdoc" ref="renderWindow" title="Email content" scrolling="no" @load="contentFinishedLoading"
+              :srcdoc="srcdoc"
+              sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
+              csp="script-src 'none'"/>
+      <div v-else class="whitespace-pre-wrap" v-text="file.text"></div>
+      <section v-if="attachments.length" class="mt-6">
+        <h2 class="mb-3">Attachments</h2>
+        <div class="attachments">
+          <div v-for="attachment of attachments" :key="attachment.filename">
+            <UiIcon name="description"/><span class="truncate grow" :title="attachment.filename">{{ attachment.filename }}</span>
+            <UiAction round icon="download" :aria-label="`Download ${attachment.filename}`" @click="downloadAtt(attachment)"/>
           </div>
         </div>
-
-        <div class="q-ml-auto">
-          <small class="">{{ file.date }} ({{timeSince(new Date(file.date))}})</small>
-        </div>
-      </q-card-section>
-
-      <q-card-actions vertical>
-        <div class="overflow-auto d-block email-wrapper">
-          <iframe v-if="srcdoc" frameborder="0" scrolling="no" class="w-100 d-block" @load="contentFinishedLoading"
-                  ref="renderWindow"
-                  id="renderWindow"
-                  :srcdoc="srcdoc"
-                  sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
-                  csp="script-src 'none'"
-          />
-          <div v-else v-html="file.text.replaceAll('\n', '<br>')"></div>
-        </div>
-      </q-card-actions>
-
-
-      <q-card-actions vertical v-if="attachments.length > 0">
-        <q-separator/>
-        <h6 class="q-my-md">Attachments</h6>
-
-        <div class="row attachments">
-            <div v-for="attachment of file.attachments" class="col-md-4 col-sm-12" :key="attachment.filename">
-
-              <q-card>
-                <q-card-section class="q-pa-sm flex" style="align-items: center">
-                  <q-icon name="description" size="md" color="blue" class="q-mr-sm"/>
-                  {{ attachment.filename }}
-                  <q-btn color="white" text-color="black" icon="download" class="q-mr-0 q-ml-auto" @click="downloadAtt(attachment)" />
-                </q-card-section>
-              </q-card>
-
-            </div>
-        </div>
-      </q-card-actions>
-    </q-card>
-
-  </div>
-  </template>
-
-    <template v-else>
-      <div class="text-center q-my-lg">
-        <q-spinner
-          color="primary"
-          size="3em"
-        />
-      </div>
+      </section>
     </template>
-
+    <div v-else class="skeleton"/>
+  </section>
 </template>
 
 <script>
 import { api } from "boot/axios";
-import { useQuasar } from "quasar";
+import DOMPurify from "dompurify";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
-import { apiHandler, decode, encode, timeSince } from "../../appUtils";
+import { apiHandler, decode, encode } from "../../appUtils";
+
+// Not SVG, it can contain scripts
+const INLINE_IMAGES = [
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+	"image/avif",
+	"image/bmp",
+];
 
 export default defineComponent({
 	name: "EmailFolderPage",
@@ -105,6 +61,7 @@ export default defineComponent({
 		fileHead: null,
 		timeInterval: null,
 		attachments: [],
+		objectUrls: [],
 	}),
 	computed: {
 		selectedBucket: function () {
@@ -130,7 +87,6 @@ export default defineComponent({
 		},
 	},
 	methods: {
-		timeSince,
 		contentFinishedLoading() {
 			clearInterval(this.timeInterval);
 			this.timeInterval = null;
@@ -147,52 +103,19 @@ export default defineComponent({
 		},
 
 		fetchEmail: async function () {
-			const fileName = decode(this.selectedFile);
-
 			const fileData = await apiHandler.downloadFile(
 				this.selectedBucket,
 				this.filePath,
 				{},
 			);
 
-			const filename = fileName.split(".json")[0];
-
 			this.file = fileData.data;
-			let htmlContent = fileData.data.html;
-
-			if (htmlContent) {
-				// Add target blank to all links
-				htmlContent = htmlContent.replaceAll(
-					/<a(.*?)>(.*?)<\/a>/gi,
-					'<a$1 target="_blank">$2</a>',
-				);
-
-				// Inject attachment url and replace in html to point to correct path
-				for (const att of fileData.data.attachments) {
-					att.display = true;
-					att.downloadUrl = `${this.mainStore.serverUrl}/api/buckets/${this.selectedBucket}/${encode(`.r2-explorer/emails/${this.selectedFolder}/${filename}/${att.filename}`)}`;
-
-					let contentId = att.contentId;
-					if (contentId) {
-						if (contentId.startsWith("<") && contentId.endsWith(">")) {
-							contentId = contentId.substring(1, contentId.length - 1);
-						}
-
-						const matchString = `cid:${contentId}`;
-						if (htmlContent.includes(matchString)) {
-							htmlContent = htmlContent.replaceAll(
-								`cid:${contentId}`,
-								att.downloadUrl,
-							);
-							att.display = false;
-						}
-					}
-				}
-
-				this.srcdoc = htmlContent;
+			const attachments = fileData.data.attachments || [];
+			if (fileData.data.html) {
+				this.srcdoc = await this.renderHtml(fileData.data.html, attachments);
 			}
 
-			this.attachments = fileData.data.attachments.filter((obj) => obj.display);
+			this.attachments = attachments.filter((obj) => obj.display !== false);
 
 			apiHandler
 				.headFile(this.selectedBucket, this.filePath)
@@ -255,18 +178,98 @@ export default defineComponent({
 				timeout: 2500, // we will timeout it in 2.5s
 			});
 		},
-		downloadAtt: (attachment) => {
-			console.log(attachment);
-			// return
-			const link = document.createElement("a");
-			link.download = attachment.filename;
-
-			link.href = attachment.downloadUrl;
-
-			document.body.appendChild(link);
-			link.click();
-			document.body.removeChild(link);
+		/**
+		 * Emails are untrusted, and links open outside the iframe sandbox. Only
+		 * inline images get a blob: URL (which has the origin of the dashboard).
+		 */
+		renderHtml: async function (html, attachments) {
+			// Outlook wraps its styles in comments, which would be removed. Must stay
+			// linear, a sender could freeze the page otherwise
+			const markup = html.replace(/(<style[^<>]*>)\s*<!--/gi, "$1");
+			const doc = new DOMParser().parseFromString(
+				DOMPurify.sanitize(markup, {
+					WHOLE_DOCUMENT: true,
+					FORBID_TAGS: ["svg", "math", "form"],
+				}),
+				"text/html",
+			);
+			for (const link of doc.querySelectorAll("a, area")) {
+				link.target = "_blank";
+				link.rel = "noopener noreferrer";
+			}
+			for (const attachment of attachments) {
+				const type = attachment.mimeType
+					?.toLowerCase()
+					.replace(/^image\/p?jpg$|^image\/pjpeg$/, "image/jpeg");
+				const id = attachment.contentId?.replace(/^<|>$/g, "");
+				if (!id || !INLINE_IMAGES.includes(type)) continue;
+				const isReference = (cid) => {
+					try {
+						return cid === id || decodeURIComponent(cid) === id;
+					} catch {
+						return false;
+					}
+				};
+				const embed = (text, url) =>
+					text.replace(/cid:([^\s"'()]+)/gi, (match, cid) =>
+						isReference(cid) ? url : match,
+					);
+				const attributes = ["src", "background", "style"].flatMap((name) =>
+					[...doc.querySelectorAll(`img[src], [${name}]:not([src])`)]
+						.map((element) => element.getAttributeNode(name))
+						.filter(Boolean),
+				);
+				const targets = [
+					...new Set(attributes),
+					...[...doc.querySelectorAll("style")].map((s) => s.firstChild),
+				].filter(
+					(node) => node && embed(node.nodeValue, "") !== node.nodeValue,
+				);
+				if (targets.length === 0) continue;
+				try {
+					// Requests need the session header, so images are inlined as blobs
+					const url = await this.attachmentUrl(attachment, type);
+					this.objectUrls.push(url);
+					for (const node of targets)
+						node.nodeValue = embed(node.nodeValue, url);
+					attachment.display = false;
+				} catch {
+					// Keep it in the attachment list
+				}
+			}
+			return `<!doctype html>${doc.documentElement.outerHTML}`;
 		},
+		attachmentUrl: async function (attachment, type) {
+			const folder = this.filePath.replace(/\.json$/, "");
+			const { data } = await apiHandler.downloadFile(
+				this.selectedBucket,
+				`${folder}/${attachment.filename}`,
+				{ downloadType: "blob" },
+			);
+			return URL.createObjectURL(new Blob([data], { type }));
+		},
+		downloadAtt: async function (attachment) {
+			try {
+				const url = await this.attachmentUrl(
+					attachment,
+					"application/octet-stream",
+				);
+				const link = document.createElement("a");
+				link.download = attachment.filename;
+				link.href = url;
+				link.click();
+				setTimeout(() => URL.revokeObjectURL(url), 60000);
+			} catch {
+				this.q.notify({
+					message: "Cannot download attachment",
+					type: "negative",
+				});
+			}
+		},
+	},
+	beforeUnmount() {
+		clearInterval(this.timeInterval);
+		for (const url of this.objectUrls) URL.revokeObjectURL(url);
 	},
 	created() {
 		this.fetchEmail();
@@ -274,22 +277,38 @@ export default defineComponent({
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 iframe {
   width: 100%;
+  background: #fff;
+  border-radius: 10px;
 }
-
+.email-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
 .attachments {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 10px;
-
-  @media (max-width: 992px) {
-    flex-direction: column;
-  }
+}
+.attachments > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 </style>

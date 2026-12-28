@@ -22,12 +22,10 @@ describe("MainLayout", () => {
 			},
 		});
 
-		expect(wrapper.findComponent({ name: "QLayout" }).exists()).toBe(true);
-		expect(wrapper.findComponent({ name: "QHeader" }).exists()).toBe(true);
-		expect(wrapper.findComponent({ name: "QDrawer" }).exists()).toBe(true);
-		expect(wrapper.findComponent({ name: "QPageContainer" }).exists()).toBe(
-			true,
-		);
+		expect(wrapper.find(".workspace").exists()).toBe(true);
+		expect(wrapper.find("header").exists()).toBe(true);
+		expect(wrapper.find("aside").exists()).toBe(true);
+		expect(wrapper.find("main").exists()).toBe(true);
 	});
 
 	it("contains TopBar component", async () => {

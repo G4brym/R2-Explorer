@@ -5,7 +5,7 @@ test.describe("File browsing", () => {
 	test("shows breadcrumbs on bucket root", async ({ page }) => {
 		await page.goto(`/${BUCKET}/files`);
 
-		await expect(page.locator(`text=${BUCKET}`)).toBeVisible({
+		await expect(page.locator(".breadcrumbs").getByText(BUCKET)).toBeVisible({
 			timeout: 10_000,
 		});
 	});
@@ -13,12 +13,12 @@ test.describe("File browsing", () => {
 	test("shows empty state when bucket has no files", async ({ page }) => {
 		await page.goto(`/${BUCKET}/files`);
 
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 	});
 
 	test("displays file table columns", async ({ page }) => {
 		await page.goto(`/${BUCKET}/files`);
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 
 		await expect(page.locator("text=Name")).toBeVisible();
 		await expect(page.locator("text=Last Modified")).toBeVisible();
@@ -46,7 +46,7 @@ test.describe("Sorting", () => {
 		});
 
 		// Get all row texts in order
-		const rows = page.locator(".q-table tbody tr");
+		const rows = page.locator(".file-table tbody tr");
 		const firstRowText = await rows.first().textContent();
 
 		// Folders should sort before files

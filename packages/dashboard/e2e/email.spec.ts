@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { seedEmail, cleanupPrefix, BUCKET } from "./helpers";
+import {
+	BUCKET,
+	cleanupPrefix,
+	deleteObject,
+	seedEmail,
+	uploadFile,
+} from "./helpers";
 
 test.describe("Email", () => {
 	test.beforeAll(async ({ request }) => {
@@ -106,9 +112,7 @@ test.describe("Email", () => {
 
 		// After opening, the "mark as unread" button should appear
 		// (because the email was auto-marked as read)
-		const unreadBtn = page.locator(
-			'button:has(.q-icon:text-is("mark_email_unread"))',
-		);
+		const unreadBtn = page.locator('button[aria-label="Mark email as unread"]');
 		await expect(unreadBtn).toBeVisible({ timeout: 10_000 });
 
 		// Click "mark as unread"
@@ -116,7 +120,7 @@ test.describe("Email", () => {
 
 		// After marking as unread, the "mark as read" button should appear
 		await expect(
-			page.locator('button:has(.q-icon:text-is("mark_email_read"))'),
+			page.locator('button[aria-label="Mark email as read"]'),
 		).toBeVisible({ timeout: 5_000 });
 	});
 
@@ -130,7 +134,7 @@ test.describe("Email", () => {
 		await page.getByRole("button", { name: "Files" }).click();
 
 		// Should be on the files page
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 
 		// Click Email button to go back
 		await page.getByRole("button", { name: "Email" }).click();
@@ -139,5 +143,62 @@ test.describe("Email", () => {
 		await expect(
 			page.locator("td.email-subject", { hasText: "Welcome to E2E Testing" }),
 		).toBeVisible({ timeout: 15_000 });
+	});
+
+	test("renders inline images and downloads attachments", async ({
+		page,
+		request,
+	}) => {
+		const png = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+			"base64",
+		);
+		const folder = ".r2-explorer/emails/inbox/attachments-e2e";
+		await seedEmail(request, "attachments-e2e", {
+			subject: "With files",
+			fromName: "Alice",
+			fromAddress: "alice@example.com",
+			html: '<style><!-- p { color: rgb(1, 2, 3) } --></style><p style="background-image:url(cid:logo)">Inline</p><img src="cid:logo"><a href="cid:page">Open</a><a href="javascript:alert(1)">Run</a><script>parent.hacked=1</script>',
+			attachments: [
+				{ filename: "logo.png", mimeType: "image/jpg", contentId: "<logo>" },
+				{ filename: "Relatório?.txt", mimeType: "text/plain" },
+				{ filename: "page.html", mimeType: "text/html", contentId: "<page>" },
+			],
+		});
+		await uploadFile(request, `${folder}/logo.png`, png);
+		await uploadFile(request, `${folder}/Relatório?.txt`, "attached bytes");
+		try {
+			await page.goto(`/${BUCKET}/email`);
+			await page.locator("td.email-subject", { hasText: "With files" }).click();
+			const image = page.frameLocator("iframe").locator("img");
+			await expect
+				.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+				.toBe(1);
+			const buttons = page.getByRole("button", { name: /^Download / });
+			await expect(buttons).toHaveCount(2);
+			// Attachments must never open as a page with the dashboard's origin
+			const markup = await page.locator("iframe").getAttribute("srcdoc");
+			expect(markup).not.toMatch(/href="(blob|javascript):|<script/);
+			expect(markup?.match(/blob:/g)).toHaveLength(2);
+			await expect(
+				page.frameLocator("iframe").getByText("Inline"),
+			).toHaveCSS("color", "rgb(1, 2, 3)");
+			const download = page.waitForEvent("download");
+			await page
+				.getByRole("button", { name: "Download Relatório?.txt" })
+				.click();
+			const stream = await (await download).createReadStream();
+			const chunks: Buffer[] = [];
+			for await (const chunk of stream) chunks.push(chunk as Buffer);
+			expect(Buffer.concat(chunks).toString()).toBe("attached bytes");
+			await expect(page.locator(".notice")).toHaveCount(0);
+		} finally {
+			for (const key of [
+				`${folder}.json`,
+				`${folder}/logo.png`,
+				`${folder}/Relatório?.txt`,
+			])
+				await deleteObject(request, key);
+		}
 	});
 });

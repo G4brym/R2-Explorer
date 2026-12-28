@@ -35,6 +35,8 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
 		const text = wrapper.text();
 		expect(text).toContain("Open");
 		expect(text).toContain("Download");
@@ -50,13 +52,15 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
 		const text = wrapper.text();
 		expect(text).toContain("Open");
 		expect(text).toContain("Delete");
-		expect(text).not.toContain("Download");
+		expect(text).toContain("Download ZIP");
 		expect(text).not.toContain("Rename");
 		expect(text).not.toContain("Update Metadata");
-		expect(text).not.toContain("Create Share Link");
+		expect(text).toContain("Create Share Link");
 	});
 
 	it("shows Copy Public URL when bucket has publicUrl", async () => {
@@ -93,8 +97,8 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
-		// Find the QItem stub containing "Open" and click it
-		const items = wrapper.findAllComponents({ name: "QItem" });
+		// Find the button containing "Open" and click it
+		const items = wrapper.findAll("button");
 		const openItem = items.find((i) => i.text().includes("Open"));
 		await openItem!.trigger("click");
 
@@ -107,8 +111,10 @@ describe("FileContextMenu", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
-		const items = wrapper.findAllComponents({ name: "QItem" });
-		const deleteItem = items.find((i) => i.text().includes("Delete"));
+		useMainStore().apiReadonly = false;
+		await wrapper.vm.$nextTick();
+		const writableItems = wrapper.findAll("button");
+		const deleteItem = writableItems.find((i) => i.text().includes("Delete"));
 		await deleteItem!.trigger("click");
 
 		expect(wrapper.emitted("deleteObject")).toBeTruthy();

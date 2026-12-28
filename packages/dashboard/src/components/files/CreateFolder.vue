@@ -1,26 +1,26 @@
 <template>
-  <q-dialog v-model="modal" @hide="cancel">
-    <q-card style="min-width: 350px">
-      <q-form
-        @submit="onSubmit"
+  <UiModal v-model="modal" @hide="cancel">
+    <article class="card" style="width: 390px">
+      <form
+        @submit.prevent="onSubmit"
       >
-        <q-card-section>
+        <section class="section">
           <div class="text-h6">New Folder Name</div>
-        </q-card-section>
+        </section>
 
-        <q-card-section class="q-pt-none">
-          <q-input dense v-model="newFolderName" autofocus
+        <section class="section pt-0">
+          <UiField dense v-model="newFolderName" autofocus
                    lazy-rules
                    :rules="[ val => val && val.length > 0 || 'Please type something']" />
-        </q-card-section>
+        </section>
 
-        <q-card-actions align="right" class="text-primary">
-          <q-btn flat label="Cancel" v-close-popup />
-          <q-btn flat label="Create" type="submit" :loading="loading" />
-        </q-card-actions>
-      </q-form>
-    </q-card>
-  </q-dialog>
+        <footer align="right" class="actions text-primary">
+          <UiAction flat label="Cancel" data-dismiss />
+          <UiAction flat label="Create" type="submit" :loading="loading" />
+        </footer>
+      </form>
+    </article>
+  </UiModal>
 </template>
 
 <script>
@@ -44,7 +44,7 @@ export default defineComponent({
 		onSubmit: async function () {
 			this.loading = true;
 			await apiHandler.createFolder(
-				`${this.selectedFolder + this.newFolderName}/`,
+				`${this.selectedFolder + this.newFolderName.replace(/^\/+/, "")}/`,
 				this.selectedBucket,
 			);
 			this.$bus.emit("fetchFiles");

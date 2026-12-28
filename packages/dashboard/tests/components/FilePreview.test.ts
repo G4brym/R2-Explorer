@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { api } from "boot/axios";
 import FilePreview from "components/preview/FilePreview.vue";
 import { mountWithContext } from "../helpers";
 
@@ -179,5 +181,37 @@ describe("FilePreview", () => {
 			expect(result).toContain("name");
 			expect(result).toContain("age");
 		});
+	});
+
+	it("doesn't discard another edit when a slow save finishes", async () => {
+		const { vm } = (await mountWithContext(FilePreview, {
+			initialRoute: "/my-bucket/files",
+		})) as any;
+		vi.mocked(api.get).mockResolvedValue({
+			status: 200,
+			data: { key: "a.txt", size: 1, uploaded: new Date().toISOString() },
+		});
+		let release = () => {};
+		vi.mocked(api.post).mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = () => resolve({ data: {} });
+			}),
+		);
+		Object.assign(vm, {
+			open: true,
+			type: "text",
+			file: { key: "a.txt", name: "a.txt" },
+			editMode: true,
+			fileDataEdited: "a",
+		});
+		const saving = vm.saveEdit();
+		await flushPromises();
+		vm.file = { key: "b.txt", name: "b.txt" };
+		vm.fileDataEdited = "unsaved b";
+		release();
+		await saving;
+		expect(vm.file.key).toBe("b.txt");
+		expect(vm.editMode).toBe(true);
+		expect(vm.fileDataEdited).toBe("unsaved b");
 	});
 });

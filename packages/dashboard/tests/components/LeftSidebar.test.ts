@@ -41,8 +41,8 @@ describe("LeftSidebar", () => {
 		store.apiReadonly = true;
 		await wrapper.vm.$nextTick();
 
-		const btns = wrapper.findAllComponents({ name: "QBtn" });
-		const newBtn = btns.find((b) => b.props("label") === "New");
+		const btns = wrapper.findAll("button");
+		const newBtn = btns.find((b) => b.text() === "New");
 		expect(newBtn).toBeUndefined();
 	});
 

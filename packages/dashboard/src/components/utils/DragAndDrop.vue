@@ -20,12 +20,14 @@
   <input style="display: none" @change="inputFiles" type="file" name="files[]" ref="filesUploader" multiple/>
   <input style="display: none" @change="inputFolders" type="file" webkitdirectory name="files[]" ref="foldersUploader"
          multiple/>
+
 </template>
 
 <script>
-import { useQuasar } from "quasar";
-import { ROOT_FOLDER, apiHandler, decode, sleep } from "src/appUtils";
+import { ROOT_FOLDER, apiHandler, decode } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
+import { enqueue, setOnIdle } from "./uploadManager";
 
 export default {
 	data: () => ({
@@ -60,7 +62,11 @@ export default {
 			this.$refs.foldersUploader.click();
 		},
 		dragover(event) {
-			if (this.mainStore.apiReadonly || this.isHover === true) {
+			if (!event.dataTransfer?.types.includes("Files")) return;
+			if (
+				!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder) ||
+				this.isHover === true
+			) {
 				return;
 			}
 
@@ -89,9 +95,10 @@ export default {
 			}
 		},
 		inputFiles(event) {
-			this.uploadFiles({
-				"": event.target.files,
-			});
+			const files = Array.from(event.target.files);
+			// Allow selecting the same file again
+			event.target.value = "";
+			this.uploadFiles({ "": files });
 		},
 		inputFolders(event) {
 			const folders = {};
@@ -106,150 +113,57 @@ export default {
 				folders[path].push(file);
 			}
 
+			// Allow selecting the same folder again
+			event.target.value = "";
 			this.uploadFiles(folders);
 		},
-		async uploadFiles(folders) {
-			let totalFiles = 0;
-			let totalSize = 0;
-			const filenames = [];
+		/** Captured early, as the user can navigate while files are processed. */
+		destination() {
+			return { bucket: this.selectedBucket, parentFolder: this.selectedFolder };
+		},
+		async uploadFiles(folders, { bucket, parentFolder } = this.destination()) {
+			if (!this.mainStore.canWrite(bucket, parentFolder)) return;
+			const uploads = [];
+			let createdFolders = false;
 
-			// Create folders and count files
 			for (const [folder, files] of Object.entries(folders)) {
-				// if (folder.slice(-1) === '/') {
-				//   folder = folder.slice(0, -1)
-				// }
-
 				if (folder !== "") {
-					const folderKey = `${this.selectedFolder + folder}/`;
-
-					await apiHandler.createFolder(folderKey, this.selectedBucket);
+					try {
+						await apiHandler.createFolder(`${parentFolder + folder}/`, bucket);
+						createdFolders = true;
+					} catch (e) {
+						// Files can still be uploaded without the folder placeholder
+						console.error(`Unable to create folder ${folder}: ${e.message}`);
+					}
 				}
 
-				totalFiles += files.length;
-
-				for (const file of files) {
-					filenames.push(file.name);
-					totalSize += file.size;
-				}
-			}
-
-			this.$bus.emit("fetchFiles");
-			// self.$store.dispatch('addUploadingFiles', filenames)  // TODO!
-
-			const notif = this.q.notify({
-				group: false,
-				spinner: true,
-				message: `Uploading files 1/${filenames.length}...`,
-				caption: "0%",
-				timeout: 0,
-			});
-
-			// Upload files
-			let uploadCount = 0;
-			let uploadSize = 0;
-			for (const [folder, files] of Object.entries(folders)) {
-				let targetFolder = this.selectedFolder + folder;
+				let targetFolder = parentFolder + folder;
 				if (targetFolder.length > 0 && targetFolder.slice(-1) !== "/") {
 					targetFolder += "/";
 				}
 
-				if (targetFolder === "/" || targetFolder === ROOT_FOLDER) {
+				if (targetFolder === ROOT_FOLDER) {
 					targetFolder = "";
 				}
 
 				for (const file of files) {
-					uploadCount += 1;
-
-					// Update notification with current file count
-					notif({
-						message: `Uploading files ${uploadCount}/${filenames.length}...`,
-					});
-
-					const key = targetFolder + file.name;
-
-					const chunkSize = 95 * 1024 * 1024;
-					// Files bigger than 100MB require multipart upload
-
-					try {
-						if (file.size > chunkSize) {
-							const { uploadId } = (
-								await apiHandler.multipartCreate(file, key, this.selectedBucket)
-							).data;
-
-							let partNumber = 1;
-							const parts = [];
-							// console.log('total: ', file.size)
-							// console.log('chunk: ', chunkSize)
-
-							for (let start = 0; start < file.size; start += chunkSize) {
-								const end = Math.min(start + chunkSize, file.size);
-								const chunk = file.slice(start, end);
-								// console.log(`${start} -> ${end}`)
-
-								const { data } = await apiHandler.multipartUpload(
-									uploadId,
-									partNumber,
-									this.selectedBucket,
-									key,
-									chunk,
-									(progressEvent) => {
-										//console.log((start + progressEvent.loaded) * 100 / file.size)
-										notif({
-											caption: `${Number.parseInt(((uploadSize + start + progressEvent.loaded) * 100) / totalSize)}%`,
-										});
-										// self.$store.dispatch('setUploadProgress', {
-										//   filename: file.name,
-										//   progress: (start + progressEvent.loaded) * 100 / file.size
-										// })  // TODO
-									},
-								);
-
-								parts.push(data);
-								partNumber += 1;
-							}
-
-							await apiHandler.multipartComplete(
-								file,
-								key,
-								this.selectedBucket,
-								parts,
-								uploadId,
-							);
-						} else {
-							await apiHandler.uploadObjects(
-								file,
-								key,
-								this.selectedBucket,
-								(progressEvent) => {
-									//console.log(progressEvent.loaded * 100 / file.size)
-									notif({
-										caption: `${Number.parseInt(((uploadSize + progressEvent.loaded) * 100) / totalSize)}%`,
-									});
-									// self.$store.dispatch('setUploadProgress', {
-									//   filename: file.name,
-									//   progress: progressEvent.loaded * 100 / file.size
-									// })  // TODO
-								},
-							);
-						}
-					} catch (e) {
-						console.error(`Unable to upload file ${file.name}: ${e.message}`);
-					}
-
-					uploadSize += file.size;
-
-					await sleep(200);
+					uploads.push({ file, key: targetFolder + file.name });
 				}
 			}
 
-			notif({
-				icon: "done", // we add an icon
-				spinner: false, // we reset the spinner setting so the icon can be displayed
-				caption: "100%",
-				message: "Files Uploaded!",
-				timeout: 5000, // we will timeout it in 5s
-			});
+			if (createdFolders) {
+				this.$bus.emit("fetchFiles");
+			}
 
+			await enqueue(uploads, bucket);
+		},
+		onUploadsFinished(count) {
+			this.q.notify({
+				group: false,
+				icon: "done",
+				message: count === 1 ? "File uploaded!" : `${count} files uploaded!`,
+				timeout: 5000,
+			});
 			this.$bus.emit("fetchFiles");
 		},
 		async traverseFileTree(item, path, folders, depth) {
@@ -257,15 +171,9 @@ export default {
 
 			// Root files are handled outside
 			if (item.isFile && depth > 0) {
-				const filePromise = new Promise((resolve, reject) => {
-					item.file((file) => {
-						folders[path].push(file);
-
-						resolve();
-					});
-				});
-
-				await filePromise;
+				folders[path].push(
+					await new Promise((resolve, reject) => item.file(resolve, reject)),
+				);
 			} else if (item.isDirectory) {
 				const newPath = path ? `${path}/${item.name}` : item.name;
 				if (folders[newPath] === undefined) {
@@ -275,21 +183,17 @@ export default {
 				// Get folder contents
 				const dirReader = item.createReader();
 
-				const promise = new Promise((resolve, reject) => {
-					dirReader.readEntries(async (entries) => {
-						for (let i = 0; i < entries.length; i++) {
-							await this.traverseFileTree(
-								entries[i],
-								newPath,
-								folders,
-								depth + 1,
-							);
-						}
-						resolve();
-					});
-				});
-
-				await promise;
+				// Browsers return the entries in batches (100 in Chromium), an empty
+				// one means the end
+				for (;;) {
+					const entries = await new Promise((resolve, reject) =>
+						dirReader.readEntries(resolve, reject),
+					);
+					if (entries.length === 0) break;
+					for (const entry of entries) {
+						await this.traverseFileTree(entry, newPath, folders, depth + 1);
+					}
+				}
 			}
 		},
 		async drop(event) {
@@ -297,40 +201,38 @@ export default {
 				return;
 			}
 
-			// files uploaded on root
-			const rootFiles = event.dataTransfer.files;
+			this.isHover = false;
+			const destination = this.destination();
 
-			// folders and files
-			const items = await event.dataTransfer.items;
+			// The browser empties dataTransfer after the first await
+			const rootFiles = [...event.dataTransfer.files];
+			const entries = [...event.dataTransfer.items]
+				.map((item) => item.webkitGetAsEntry())
+				.filter(Boolean);
 			const folders = {};
 
-			for (const item of items) {
-				// webkitGetAsEntry is where the magic happens
-				const entry = item.webkitGetAsEntry();
-				if (entry) {
+			try {
+				for (const entry of entries) {
 					await this.traverseFileTree(entry, "", folders, 0);
 				}
+			} catch (e) {
+				this.q.notify({
+					type: "negative",
+					message: `Unable to read the dropped files: ${e.message}`,
+				});
+				return;
 			}
 
 			// Root files also include the root folders
-			const cleanedRootFiles = [];
-			for (const rootFile of rootFiles) {
-				if (folders[rootFile.name] === undefined) {
-					cleanedRootFiles.push(rootFile);
-				}
-			}
+			folders[""] = rootFiles.filter(
+				(file) => folders[file.name] === undefined,
+			);
 
-			folders[""] = cleanedRootFiles;
-
-			// console.log(cleanedRootFiles)
-			// console.log(folders)
-
-			this.uploadFiles(folders);
-
-			this.isHover = false;
+			this.uploadFiles(folders, destination);
 		},
 	},
 	mounted() {
+		setOnIdle(this.onUploadsFinished);
 		this.$bus.on("openFilesUploader", this.openFilesUploader);
 		this.$bus.on("openFoldersUploader", this.openFoldersUploader);
 	},
@@ -341,53 +243,12 @@ export default {
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };
 </script>
 
-<style lang="scss" scoped>
-.upload-box {
-  //outline: 2px dashed black;
-  .box {
-    display: none;
-  }
-
-  .drop-files {
-    align-items: center;
-    justify-content: center;
-    z-index: -1;
-    display: flex;
-    position: absolute;
-    right: 0;
-    left: 0;
-    bottom: 0;
-    top: 0;
-    flex-direction: column;
-  }
-
-  &.active {
-    outline: 2px dashed black;
-    border-radius: 5px;
-    height: 100%;
-
-    .box {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 50px;
-      border-radius: 5px;
-      background: rgb(255 255 255 / 85%);
-    }
-
-    .drop-files {
-      background: rgb(0 0 0 / 10%);
-      z-index: 10;
-    }
-
-  }
-
-}
+<style scoped>
+.drop-files{display:none}.active .drop-files{position:fixed;inset:12px;z-index:90;pointer-events:none;display:grid;place-items:center;background:color-mix(in srgb,var(--tint) 88%,transparent);border:2px dashed var(--accent);border-radius:16px;color:var(--accent)}
 </style>

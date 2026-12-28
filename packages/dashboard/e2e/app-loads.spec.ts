@@ -7,7 +7,7 @@ test.describe("App loads", () => {
 
 		// Header with app title should be visible
 		await expect(
-			page.locator(".q-toolbar").locator("text=R2-Explorer"),
+			page.locator(".topbar").locator("text=R2-Explorer"),
 		).toBeVisible({
 			timeout: 10_000,
 		});
@@ -17,12 +17,10 @@ test.describe("App loads", () => {
 		await expect(page.getByRole("button", { name: "Info" })).toBeVisible();
 	});
 
-	test("shows the file table when navigating to a bucket", async ({
-		page,
-	}) => {
+	test("shows the file table when navigating to a bucket", async ({ page }) => {
 		await page.goto(`/${BUCKET}/files`);
 
 		// The file listing table should render
-		await expect(page.locator(".q-table")).toBeVisible({ timeout: 10_000 });
+		await expect(page.locator(".file-table")).toBeVisible({ timeout: 10_000 });
 	});
 });

@@ -45,8 +45,8 @@ describe("Topbar", () => {
 			initialRoute: "/my-bucket/files",
 		});
 
-		// First QBtn in the template is the menu toggle button
-		const btns = wrapper.findAllComponents({ name: "QBtn" });
+		// First button in the template is the menu toggle button
+		const btns = wrapper.findAll("button");
 		await btns[0].trigger("click");
 
 		expect(wrapper.emitted("toggle")).toBeTruthy();

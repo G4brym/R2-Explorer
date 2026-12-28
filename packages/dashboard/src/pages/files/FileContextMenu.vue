@@ -1,56 +1,66 @@
 <template>
-  <q-list style="min-width: 100px">
-    <q-item clickable v-close-popup @click="openObject">
-      <q-item-section>Open</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="downloadObject" v-if="prop.row.type === 'file'">
-      <q-item-section>Download</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="renameObject" v-if="prop.row.type === 'file'">
-      <q-item-section>Rename</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="duplicateObject">
-      <q-item-section>Duplicate</q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="updateMetadataObject" v-if="prop.row.type === 'file'">
-      <q-item-section>Update Metadata</q-item-section>
-    </q-item>
-    <q-separator />
-    <q-item clickable v-close-popup @click="createShareLink" v-if="prop.row.type === 'file'">
-      <q-item-section>
-        <q-item-label>Create Share Link</q-item-label>
-        <q-item-label caption>Public link with optional password</q-item-label>
-      </q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="copyInternalLink">
-      <q-item-section>
-        <q-item-label>Copy Internal Link</q-item-label>
-        <q-item-label caption>Link to view in dashboard</q-item-label>
-      </q-item-section>
-    </q-item>
-    <q-item clickable v-close-popup @click="copyPublicUrl" v-if="prop.row.type === 'file' && bucketPublicUrl">
-      <q-item-section>
-        <q-item-label>Copy Public URL</q-item-label>
-        <q-item-label caption>Direct link via public domain</q-item-label>
-      </q-item-section>
-    </q-item>
-    <q-separator />
-    <q-item clickable v-close-popup @click="deleteObject">
-      <q-item-section>Delete</q-item-section>
-    </q-item>
-  </q-list>
+  <div class="items" style="min-width: 100px">
+    <button class="list-item" data-dismiss @click="openObject">
+      <span>Open</span>
+    </button>
+    <DownloadZip v-if="prop.row.type === 'folder'" menu :rows="[prop.row]" :bucket="selectedBucket" />
+    <button class="list-item" data-dismiss @click="downloadObject" v-if="prop.row.type === 'file'">
+      <span>Download</span>
+    </button>
+    <button class="list-item" data-dismiss @click="renameObject" v-if="writable && prop.row.type === 'file'">
+      <span>Rename</span>
+    </button>
+    <button class="list-item" data-dismiss v-if="writable" @click="duplicateObject">
+      <span>Duplicate</span>
+    </button>
+    <button class="list-item" data-dismiss @click="updateMetadataObject" v-if="writable && prop.row.type === 'file'">
+      <span>Update Metadata</span>
+    </button>
+    <hr />
+    <button class="list-item" data-dismiss @click="createShareLink" v-if="writable && mainStore.isAdmin(selectedBucket) && !prop.row.key.startsWith('.r2-explorer/')">
+      <span>
+        <span class="item-label">Create Share Link</span>
+
+      </span>
+    </button>
+    <button class="list-item" data-dismiss @click="copyInternalLink">
+      <span>
+        <span class="item-label">Copy Internal Link</span>
+
+      </span>
+    </button>
+    <button class="list-item" data-dismiss @click="copyPublicUrl()" v-if="prop.row.type === 'file' && bucketPublicUrl">
+      <span>
+        <span class="item-label">Copy Public URL</span>
+
+      </span>
+    </button>
+    <template v-if="prop.row.type === 'file' && bucketPublicUrl">
+      <button class="list-item" v-for="format in ['Markdown','HTML']" :key="format" data-dismiss @click="copyPublicUrl(format)"><span>Copy as {{format}}</span></button>
+    </template>
+    <hr />
+    <button class="list-item" data-dismiss v-if="writable" @click="deleteObject">
+      <span>Delete</span>
+    </button>
+  </div>
 </template>
 <script>
-import { useQuasar } from "quasar";
+import DownloadZip from "components/files/DownloadZip.vue";
 import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
+import { publicLink } from "src/publicLink";
 import { useMainStore } from "stores/main-store";
 
 export default {
 	name: "FileContextMenu",
+	components: { DownloadZip },
 	props: {
 		prop: {},
 	},
 	computed: {
+		writable() {
+			return this.mainStore.canWrite(this.selectedBucket, this.prop.row.key);
+		},
 		selectedBucket: function () {
 			return this.$route.params.bucket;
 		},
@@ -131,11 +141,9 @@ export default {
 				});
 			}
 		},
-		copyPublicUrl: async function () {
-			const baseUrl = this.bucketPublicUrl.replace(/\/+$/, "");
-			const url = `${baseUrl}/${this.prop.row.key}`;
-
+		copyPublicUrl: async function (format) {
 			try {
+				const url = publicLink(this.bucketPublicUrl, this.prop.row.key, format);
 				await navigator.clipboard.writeText(url);
 				this.q.notify({
 					message: "Public URL copied to clipboard!",
@@ -179,7 +187,7 @@ export default {
 	setup() {
 		return {
 			mainStore: useMainStore(),
-			q: useQuasar(),
+			q: feedback,
 		};
 	},
 };

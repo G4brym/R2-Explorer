@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import path from "node:path";
 
-const rootDir = path.resolve(__dirname, "../..");
+const rootDir = path.resolve(import.meta.dirname, "../..");
 
 export default defineConfig({
 	testDir: "./e2e",

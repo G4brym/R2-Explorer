@@ -8,7 +8,7 @@ R2-Explorer is a Google Drive-like interface for Cloudflare R2 storage buckets, 
 - Serverless architecture using Cloudflare Workers
 - Monorepo structure managed with pnpm workspaces
 - TypeScript-based backend with Hono framework
-- Vue 3 + Quasar frontend
+- Vue 3 + Tailwind CSS frontend
 - Published as an npm package for easy deployment
 - Zero dependencies on external servers (fully self-hosted on Cloudflare)
 
@@ -20,7 +20,7 @@ R2-Explorer is a Google Drive-like interface for Cloudflare R2 storage buckets, 
 R2-Explorer/
 ├── packages/
 │   ├── worker/          # Backend API (Cloudflare Worker)
-│   ├── dashboard/       # Frontend UI (Vue 3 + Quasar)
+│   ├── dashboard/       # Frontend UI (Vue 3 + Tailwind CSS)
 │   ├── docs/           # Documentation site
 │   └── github-action/  # GitHub Action for deployment
 ├── template/           # Starter template for users
@@ -63,7 +63,7 @@ export function R2Explorer(config?: R2ExplorerConfig)
 - `/api/emails/send` - Send emails
 
 #### 2. Dashboard Package (`packages/dashboard/`)
-- **Technology:** Vue 3, Quasar Framework, Vite
+- **Technology:** Vue 3, TypeScript, Tailwind CSS 4, Reka UI (shadcn-vue conventions), Lucide, Vite 7
 - **Purpose:** Single-page application for file management UI
 - **Key Features:**
   - Drag-and-drop file uploads
@@ -203,7 +203,7 @@ pnpm test:e2e
 - Template is excluded from workspace (standalone user template)
 
 ### 2. Build Pipeline
-1. **Dashboard Build:** Quasar builds Vue app to `packages/dashboard/dist/spa/`
+1. **Dashboard Build:** Vite builds the Vue app to `packages/dashboard/dist/spa/`
 2. **Worker Build:** 
    - tsup compiles TypeScript to CJS/ESM
    - Copies dashboard `dist/spa/` to `packages/worker/dashboard/`
@@ -250,7 +250,7 @@ Middleware chain: CORS → ReadOnly → Authentication → API Routes
 
 ### Vue Components
 - Composition API preferred
-- Quasar components for UI
+- Local UI primitives in `packages/dashboard/src/components/ui/`
 - Component structure:
   ```
   packages/dashboard/src/
@@ -300,7 +300,7 @@ export class MyEndpoint extends OpenAPIRoute {
 
 1. Locate relevant component in `packages/dashboard/src/`
 2. Edit Vue component (template/script/style sections)
-3. Use Quasar components for consistency
+3. Reuse `src/components/ui/` primitives and the CSS tokens in `src/css/app.css`; check light, dark and mobile
 4. Update API calls in `appUtils.js` if needed
 5. Rebuild dashboard: `pnpm build-dashboard`
 
@@ -358,7 +358,7 @@ export class MyEndpoint extends OpenAPIRoute {
 ### Dashboard Issues
 - Inspect browser console for API errors
 - Verify API endpoint responses
-- Check Quasar dev mode: `cd packages/dashboard && pnpm dev`
+- Check Vite dev mode: `cd packages/dashboard && pnpm dev`
 - Review `appUtils.js` for API call logic
 
 ### Build Issues
@@ -388,7 +388,8 @@ export class MyEndpoint extends OpenAPIRoute {
 - **Repository:** https://github.com/G4brym/R2-Explorer
 - **Cloudflare R2 Docs:** https://developers.cloudflare.com/r2/
 - **Hono Framework:** https://hono.dev/
-- **Quasar Framework:** https://quasar.dev/
+- **Reka UI:** https://reka-ui.com/
+- **Tailwind CSS:** https://tailwindcss.com/
 - **Chanfana (OpenAPI):** https://chanfana.pages.dev/
 
 ## Quick Start for Agents

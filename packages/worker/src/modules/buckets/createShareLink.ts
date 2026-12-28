@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext, ShareMetadata } from "../../types";
 
 export class CreateShareLink extends OpenAPIRoute {
@@ -17,12 +18,21 @@ export class CreateShareLink extends OpenAPIRoute {
 				content: {
 					"application/json": {
 						schema: z.object({
+							shareId: z
+								.string()
+								.regex(/^[a-f0-9]{10}$|^[a-f0-9]{32}$/)
+								.optional(),
 							expiresIn: z
 								.number()
 								.optional()
 								.describe("Expiration time in seconds"),
 							password: z.string().optional().describe("Optional password"),
-							maxDownloads: z.number().optional().describe("Maximum downloads"),
+							maxDownloads: z
+								.number()
+								.optional()
+								.describe(
+									"Maximum downloads, 0 for unlimited. Unchanged when omitted while editing",
+								),
 						}),
 					},
 				},
@@ -47,6 +57,7 @@ export class CreateShareLink extends OpenAPIRoute {
 	async handle(c: AppContext) {
 		const data = await this.getValidatedData<typeof this.schema>();
 
+		requireAdmin(c, data.params.bucket);
 		const bucketName = data.params.bucket;
 		const bucket = c.env[bucketName] as R2Bucket | undefined;
 
@@ -56,40 +67,32 @@ export class CreateShareLink extends OpenAPIRoute {
 			});
 		}
 
-		const key = decodeURIComponent(escape(atob(data.params.key)));
+		const key = decodeURIComponent(
+			escape(atob(data.params.key.replaceAll("-", "+").replaceAll("_", "/"))),
+		);
 
 		// Verify the file exists
-		const fileExists = await bucket.head(key);
+		if (!key || key.startsWith(".r2-explorer/"))
+			return c.text("Cannot share internal objects", 400);
+		const fileExists = key.endsWith("/")
+			? (await bucket.list({ prefix: key, limit: 1 })).objects.length
+			: await bucket.head(key);
 		if (!fileExists) {
 			throw new HTTPException(404, {
 				message: `File not found: ${key}`,
 			});
 		}
 
-		// Generate unique share ID
-		let shareId = "";
-		let attempts = 0;
-		const maxAttempts = 5;
-
-		while (attempts < maxAttempts) {
-			shareId = crypto.randomUUID().replace(/-/g, "").substring(0, 10);
-			const existingShare = await bucket.head(
-				`.r2-explorer/sharable-links/${shareId}.json`,
-			);
-			if (!existingShare) {
-				break;
-			}
-			attempts++;
-		}
-
-		if (attempts === maxAttempts) {
-			throw new HTTPException(500, {
-				message: "Failed to generate unique share ID",
-			});
-		}
-
+		const editing = data.body.shareId;
+		const shareId = editing ?? crypto.randomUUID().replaceAll("-", "");
+		const prior = editing
+			? await bucket.get(`.r2-explorer/sharable-links/${shareId}.json`)
+			: null;
+		const previous = await prior?.json<ShareMetadata>();
+		if (editing && previous?.key !== key) return c.notFound();
 		// Hash password if provided
-		let passwordHash: string | undefined;
+		let passwordHash =
+			data.body.password === undefined ? previous?.passwordHash : undefined;
 		if (data.body.password) {
 			const encoder = new TextEncoder();
 			const passwordData = encoder.encode(data.body.password);
@@ -100,9 +103,12 @@ export class CreateShareLink extends OpenAPIRoute {
 		}
 
 		// Calculate expiration timestamp
-		const expiresAt = data.body.expiresIn
-			? Date.now() + data.body.expiresIn * 1000
-			: undefined;
+		const expiresAt =
+			editing && data.body.expiresIn === undefined
+				? previous?.expiresAt
+				: data.body.expiresIn
+					? Date.now() + data.body.expiresIn * 1000
+					: undefined;
 
 		// Create share metadata
 		const shareMetadata: ShareMetadata = {
@@ -110,17 +116,22 @@ export class CreateShareLink extends OpenAPIRoute {
 			key: key,
 			expiresAt: expiresAt,
 			passwordHash: passwordHash,
-			maxDownloads: data.body.maxDownloads,
-			currentDownloads: 0,
-			createdBy: c.get("authentication_username") || "anonymous",
-			createdAt: Date.now(),
+			maxDownloads: data.body.maxDownloads ?? previous?.maxDownloads,
+			currentDownloads: previous?.currentDownloads ?? 0,
+			createdBy:
+				previous?.createdBy ??
+				(c.get("authentication_username") || "anonymous"),
+			createdAt: previous?.createdAt ?? Date.now(),
 		};
 
 		// Store share metadata in R2
-		await bucket.put(
+		const saved = await bucket.put(
 			`.r2-explorer/sharable-links/${shareId}.json`,
 			JSON.stringify(shareMetadata),
 			{
+				onlyIf: prior
+					? { etagMatches: prior.etag }
+					: new Headers({ "If-None-Match": "*" }),
 				httpMetadata: { contentType: "application/json" },
 				customMetadata: {
 					targetBucket: bucketName,
@@ -129,6 +140,7 @@ export class CreateShareLink extends OpenAPIRoute {
 			},
 		);
 
+		if (!saved) return c.text("Share changed. Reload and retry.", 409);
 		// Construct share URL
 		const shareUrl = `${new URL(c.req.url).origin}/share/${shareId}`;
 

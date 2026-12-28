@@ -1,14 +1,16 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext, ShareMetadata } from "../../types";
 
 export class ListShares extends OpenAPIRoute {
 	schema = {
 		operationId: "get-bucket-shares",
 		tags: ["Buckets"],
-		summary: "List all active shares in bucket",
+		summary: "List shares in bucket, 25 per page",
 		request: {
+			query: z.object({ cursor: z.string().optional() }),
 			params: z.object({
 				bucket: z.string(),
 			}),
@@ -33,6 +35,10 @@ export class ListShares extends OpenAPIRoute {
 									hasPassword: z.boolean(),
 								}),
 							),
+							cursor: z
+								.string()
+								.nullable()
+								.describe("Pass it back to get the next page"),
 						}),
 					},
 				},
@@ -43,6 +49,7 @@ export class ListShares extends OpenAPIRoute {
 	async handle(c: AppContext) {
 		const data = await this.getValidatedData<typeof this.schema>();
 
+		requireAdmin(c, data.params.bucket);
 		const bucketName = data.params.bucket;
 		const bucket = c.env[bucketName] as R2Bucket | undefined;
 
@@ -54,6 +61,8 @@ export class ListShares extends OpenAPIRoute {
 
 		// List all share metadata files
 		const sharesList = await bucket.list({
+			limit: 25,
+			cursor: data.query.cursor,
 			prefix: ".r2-explorer/sharable-links/",
 		});
 
@@ -89,6 +98,9 @@ export class ListShares extends OpenAPIRoute {
 			});
 		}
 
-		return c.json({ shares });
+		return c.json({
+			shares,
+			cursor: sharesList.truncated ? sharesList.cursor : null,
+		});
 	}
 }

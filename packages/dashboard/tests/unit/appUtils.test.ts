@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { encode, decode, bytesToSize, sleep, retryWithBackoff } from "src/appUtils";
+import {
+	encode,
+	decode,
+	bytesToSize,
+	sleep,
+	retryWithBackoff,
+} from "src/appUtils";
 
 describe("encode / decode", () => {
 	it("round-trips a simple key", () => {
@@ -7,9 +13,9 @@ describe("encode / decode", () => {
 		expect(decode(encode(key))).toBe(key);
 	});
 
-	it("strips leading slash before encoding", () => {
+	it("keeps a leading slash, it is part of the key", () => {
 		const result = decode(encode("/leading-slash.txt"));
-		expect(result).toBe("leading-slash.txt");
+		expect(result).toBe("/leading-slash.txt");
 	});
 
 	it("does not strip slash from bare /", () => {

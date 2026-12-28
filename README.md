@@ -129,3 +129,42 @@ We welcome contributions! Whether it's bug fixes, new features, or documentation
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+### File recovery
+
+Enable `recycleBin: true` to move deleted objects into `.r2-explorer/trash/` and restore them individually from the toolbar. Reserve `.r2-explorer/` for internal use: deletes there are permanent. Configure an R2 lifecycle rule for retention; otherwise these copies incur storage costs indefinitely. Do not enable on public buckets with confidential data. This is not a backup. Direct uploads, in-place edits and explicit overwrites are not versioned. R2 moves are copy-then-delete, not atomic; avoid concurrent writers.
+
+### Advanced search
+
+Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, bind a dedicated D1 database named `EXPLORER_INDEX`, run the first indexing pass, then enable `searchIndex: true`. Schedule one non-overlapping call per bucket per interval in your Worker:
+
+```ts
+import { indexBucket } from 'r2-explorer';
+// Inside scheduled(event, env, ctx):
+await indexBucket(env.EXPLORER_INDEX, env.MY_BUCKET, 'MY_BUCKET');
+```
+
+Each invocation processes up to 500 objects and returns whether more pages remain. The next cycle starts automatically after the last page. Index results may lag; deletes disappear after a full pass. The index stores names, sizes and dates, not object bodies. Internal `.r2-explorer/` objects are excluded.
+
+### Sharing files and folders
+
+Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private: share metadata lives in `.r2-explorer/`.
+
+### Bucket and prefix permissions
+
+`permissions` is optional and deny-by-default when present. Grants add up; use a trailing slash for folders. Public grants only allow reading. Keep R2 private, since public bucket URLs bypass Worker rules.
+
+```ts
+R2Explorer({
+  readonly: false,
+  basicAuth: [{ username: 'owner', password: env.ADMIN_PASSWORD },
+              { username: 'staff', password: env.STAFF_PASSWORD }],
+  permissions: [
+    { bucket: 'MY_BUCKET', role: 'reader', public: true, prefix: 'catalog/' },
+    { bucket: 'MY_BUCKET', role: 'editor', user: 'staff', prefix: 'catalog/' },
+    { bucket: 'MY_BUCKET', role: 'admin', user: 'owner' },
+  ],
+})
+```
+
+Readers can list and download, editors can modify objects. Only full-bucket admins manage shares, email, the recycle bin and `.r2-explorer/`. Scoped users search R2 directly. `readonly` still overrides writes. Public share links remain independent of grants; revoke old links separately. To use Cloudflare Access instead of Basic Auth, configure `cfAccessTeamName` and `cfAccessAudience` (application AUD), and use verified email addresses as `user`. Access policy at the edge may still require login even for public reads. Never put secrets in source control.

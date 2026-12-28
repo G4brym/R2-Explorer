@@ -28,8 +28,7 @@ export async function mountWithContext<T extends Component>(
 	options: ComponentMountingOptions<T> & { initialRoute?: string } = {},
 ) {
 	const { initialRoute = "/", ...mountOptions } = options;
-	const { global: globalOverrides, ...restMountOptions } =
-		mountOptions as any;
+	const { global: globalOverrides, ...restMountOptions } = mountOptions as any;
 	const router = createTestRouter(initialRoute);
 	await router.isReady();
 	const pinia = createPinia();

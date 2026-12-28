@@ -40,12 +40,12 @@ test.describe("Metadata", () => {
 
 		// Click the "Add" button in the Custom Metadata section
 		// The add buttons are round icon buttons — get the last one (custom metadata section)
-		const addButtons = page.locator(".q-dialog .q-btn--round");
+		const addButtons = page.locator(".dialog .icon-action");
 		await addButtons.last().click();
 
 		// Fill in key and value — inputs have label="Key" and label="Value"
-		const keyInputs = page.locator('.q-dialog input[aria-label="Key"]');
-		const valueInputs = page.locator('.q-dialog input[aria-label="Value"]');
+		const keyInputs = page.locator('.dialog input[aria-label="Key"]');
+		const valueInputs = page.locator('.dialog input[aria-label="Value"]');
 		await keyInputs.last().fill("e2e-key");
 		await valueInputs.last().fill("e2e-value");
 
@@ -60,9 +60,7 @@ test.describe("Metadata", () => {
 		});
 
 		// The saved metadata should appear
-		await expect(page.locator('input[value="e2e-key"]')).toBeVisible({
-			timeout: 5_000,
-		});
-		await expect(page.locator('input[value="e2e-value"]')).toBeVisible();
+		await expect(keyInputs.last()).toHaveValue("e2e-key");
+		await expect(valueInputs.last()).toHaveValue("e2e-value");
 	});
 });

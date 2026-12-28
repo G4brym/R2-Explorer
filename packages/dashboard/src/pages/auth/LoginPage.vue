@@ -1,57 +1,12 @@
-<template>
-  <q-page class='flex flex-center'>
-    <q-card class='q-pa-md shadow-2' bordered>
-      <q-card-section class='text-center'>
-        <div class='text-grey-9 text-h5 text-weight-bold'>Sign in</div>
-        <div class='text-grey-8'>Enter your email address and password to access admin panel.</div>
-      </q-card-section>
-
-      <q-card-section v-if='showError'>
-        <q-banner inline-actions class="text-white bg-red">
-          {{ showError }}
-        </q-banner>
-      </q-card-section>
-
-      <q-card-section>
-        <q-form
-          @submit="onSubmit"
-          class="q-gutter-sm"
-        >
-          <q-input
-            filled
-            v-model="form.username"
-            label="Username"
-            lazy-rules
-            type='text'
-          />
-
-          <q-input
-            filled
-            v-model="form.password"
-            label="Password"
-            lazy-rules
-            type='password'
-          />
-
-          <q-toggle v-model="form.remind" label="Remember me" />
-
-          <div>
-            <q-btn :loading="loading" label="Sign in" type="submit" color="primary"/>
-          </div>
-        </q-form>
-      </q-card-section>
-    </q-card>
-  </q-page>
-</template>
-
+<template><form class="card auth-panel space-y-5" @submit.prevent="onSubmit"><div class="brand"><span><Box/></span>R2-Explorer</div><h1>Sign in</h1><div v-if="showError" role="alert">{{showError}}</div><UiField label="Username" v-model="form.username" autocomplete="username" required/><UiField label="Password" type="password" v-model="form.password" autocomplete="current-password" required/><label class="flex gap-2 items-center"><input type="checkbox" v-model="form.remind"/> Remember me</label><UiAction class="w-full" :loading="loading" label="Sign in" type="submit"/></form></template>
 <script>
+import { Box } from "lucide-vue-next";
 import { useAuthStore } from "stores/auth-store";
 import { defineComponent } from "vue";
-const authStore = useAuthStore();
 
 export default defineComponent({
 	name: "login-page",
-	components: {},
+	components: { Box },
 	data() {
 		return {
 			loading: false,
@@ -59,7 +14,7 @@ export default defineComponent({
 			form: {
 				username: "",
 				password: "",
-				remind: true,
+				remind: false,
 			},
 		};
 	},
@@ -67,11 +22,10 @@ export default defineComponent({
 		async onSubmit() {
 			this.loading = true;
 			try {
-				await authStore.LogIn(this.$router, this.form);
+				await useAuthStore().LogIn(this.$router, this.form);
 				this.showError = "";
 			} catch (error) {
 				this.showError = error.message;
-				throw error;
 			} finally {
 				this.loading = false;
 			}

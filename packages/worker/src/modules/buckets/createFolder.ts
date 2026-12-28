@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class CreateFolder extends OpenAPIRoute {
@@ -41,6 +42,7 @@ export class CreateFolder extends OpenAPIRoute {
 		// Or, if key already ends with a slash, use it as is.
 		const folderKey = key.endsWith("/") ? key : `${key}/`;
 
+		requireKey(c, bucketName, folderKey);
 		return await bucket.put(folderKey, ""); // Empty body for folder markers
 	}
 }

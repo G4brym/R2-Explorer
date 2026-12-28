@@ -1,5 +1,6 @@
 import { OpenAPIRoute, Str } from "chanfana";
 import { z } from "zod";
+import { admin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class SendEmail extends OpenAPIRoute {
@@ -32,6 +33,12 @@ export class SendEmail extends OpenAPIRoute {
 	};
 
 	async handle(c: AppContext) {
+		const cfg = c.get("config");
+		if (
+			cfg.permissions &&
+			(!cfg.emailRouting || !admin(c, cfg.emailRouting.targetBucket))
+		)
+			return c.text("Permission denied", 403);
 		if (c.get("config").readonly === true)
 			return Response.json({ msg: "unauthorized" }, { status: 401 });
 

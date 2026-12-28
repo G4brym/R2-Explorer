@@ -3,7 +3,7 @@ import { useMainStore } from "stores/main-store";
 
 export const ROOT_FOLDER = "IA=="; // IA== is a space
 
-function mapFile(obj, prefix) {
+export function mapFile(obj, prefix) {
 	const date = new Date(obj.uploaded);
 
 	return {
@@ -107,11 +107,8 @@ export const bytesToMegabytes = (bytes) => {
 	return Math.round(bytes / 1024 ** 2);
 };
 
+// Must stay exact: "/a.txt" and "a.txt" are different objects
 export const encode = (key) => {
-	if (key && key !== "/" && key.startsWith("/")) {
-		// File keys should never start with /
-		key = key.slice(1);
-	}
 	return btoa(unescape(encodeURIComponent(key)));
 };
 
@@ -151,7 +148,10 @@ export const apiHandler = {
 			extra.onDownloadProgress = onDownloadProgress;
 		}
 
-		return api.get(`/buckets/${bucket}/${encode(key)}`, extra);
+		return api.get(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}`,
+			extra,
+		);
 	},
 	headFile: async (bucket, key) => {
 		let prefix = "";
@@ -159,20 +159,24 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.get(`/buckets/${bucket}/${encode(key)}/head`);
+		const resp = await api.get(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}/head`,
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);
 		}
 	},
-	renameObject: (bucket, oldKey, newKey) => {
+	renameObject: (bucket, oldKey, newKey, replace = false) => {
 		return api.post(`/buckets/${bucket}/move`, {
+			...(replace ? { replace } : {}),
 			oldKey: encode(oldKey),
 			newKey: encode(newKey),
 		});
 	},
-	copyObject: (bucket, sourceKey, destinationKey) => {
+	copyObject: (bucket, sourceKey, destinationKey, replace = false) => {
 		return api.post(`/buckets/${bucket}/copy`, {
+			...(replace ? { replace } : {}),
 			sourceKey: encode(sourceKey),
 			destinationKey: encode(destinationKey),
 		});
@@ -183,10 +187,13 @@ export const apiHandler = {
 			prefix = key.replace(key.split("/").pop(), "");
 		}
 
-		const resp = await api.post(`/buckets/${bucket}/${encode(key)}`, {
-			customMetadata: customMetadata,
-			httpMetadata: httpMetadata,
-		});
+		const resp = await api.post(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}`,
+			{
+				customMetadata: customMetadata,
+				httpMetadata: httpMetadata,
+			},
+		);
 
 		if (resp.status === 200) {
 			return mapFile(resp.data, prefix);
@@ -224,7 +231,7 @@ export const apiHandler = {
 			},
 		});
 	},
-	uploadObjects: async (file, key, bucket, callback) => {
+	uploadObjects: async (file, key, bucket, callback, metadata = {}) => {
 		return await retryWithBackoff(
 			async () => {
 				return await api.post(`/buckets/${bucket}/upload`, file, {
@@ -233,8 +240,12 @@ export const apiHandler = {
 						httpMetadata: encode(
 							JSON.stringify({
 								contentType: file.type,
+								...metadata.httpMetadata,
 							}),
 						),
+						customMetadata: metadata.customMetadata
+							? encode(JSON.stringify(metadata.customMetadata))
+							: undefined,
 					},
 					headers: {
 						"Content-Type": "multipart/form-data",
@@ -254,11 +265,27 @@ export const apiHandler = {
 			{
 				params: {
 					delimiter: delimiter,
-					prefix: prefix && prefix !== "/" ? encode(prefix) : "",
+					prefix: prefix ? encode(prefix) : "",
 					cursor: cursor,
 				},
 			},
 		);
+	},
+	/** Everything under a folder, including hidden files and nested folders. */
+	listFolder: async (bucket, folder) => {
+		const contents = [];
+		let cursor = null;
+		do {
+			const { data } = await apiHandler.listObjects(bucket, folder, "", cursor);
+			for (const { key } of data.objects ?? []) {
+				// Bulk operations rely on this list, never act outside the folder
+				if (!folder || !key.startsWith(folder))
+					throw new Error(`Unexpected file outside ${folder}: ${key}`);
+				if (key !== folder) contents.push({ key });
+			}
+			cursor = data.truncated ? data.cursor : null;
+		} while (cursor);
+		return contents;
 	},
 	fetchFilePage: async (
 		bucket,
@@ -331,78 +358,16 @@ export const apiHandler = {
 			cursor: response.data.cursor,
 		};
 	},
-	fetchFile: async (bucket, prefix, delimiter = "/") => {
-		const mainStore = useMainStore();
-		let truncated = true;
-		let cursor = null;
-		const contentFiles = [];
-		const contentFolders = [];
-
-		while (truncated) {
-			const response = await apiHandler.listObjects(
-				bucket,
-				prefix,
-				delimiter,
-				cursor,
-			);
-
-			truncated = response.data.truncated;
-			cursor = response.data.cursor;
-
-			if (response.data.objects) {
-				const files = response.data.objects
-					.filter((obj) => {
-						return (
-							!(obj.key.endsWith("/") && delimiter !== "") && obj.key !== prefix
-						); // Remove selected folder when delimiter is defined
-					})
-					.map((obj) => mapFile(obj, prefix))
-					.filter((obj) => {
-						// Remove hidden files
-						return !(
-							mainStore.showHiddenFiles !== true && obj.name.startsWith(".")
-						);
-					});
-
-				for (const f of files) {
-					contentFiles.push(f);
-				}
-			}
-
-			if (response.data.delimitedPrefixes) {
-				const folders = response.data.delimitedPrefixes
-					.map((obj) => ({
-						name: obj.replace(prefix, ""),
-						hash: encode(obj.key),
-						key: obj,
-						lastModified: "--",
-						timestamp: 0,
-						size: "--",
-						sizeRaw: 0,
-						type: "folder",
-						icon: "folder",
-						color: "orange",
-					}))
-					.filter((obj) => {
-						// Remove hidden files
-						return !(
-							mainStore.showHiddenFiles !== true && obj.name.startsWith(".")
-						);
-					});
-
-				for (const f of folders) {
-					contentFolders.push(f);
-				}
-			}
-		}
-
-		return [...contentFolders, ...contentFiles];
-	},
 	createShareLink: (bucket, key, options) => {
-		return api.post(`/buckets/${bucket}/${encode(key)}/share`, options);
+		return api.post(
+			`/buckets/${bucket}/${btoa(unescape(encodeURIComponent(key)))
+				.replaceAll("/", "_")
+				.replaceAll("+", "-")}/share`,
+			options,
+		);
 	},
-	listShares: (bucket) => {
-		return api.get(`/buckets/${bucket}/shares`);
+	listShares: (bucket, cursor) => {
+		return api.get(`/buckets/${bucket}/shares`, { params: { cursor } });
 	},
 	deleteShareLink: (bucket, shareId) => {
 		return api.delete(`/buckets/${bucket}/share/${shareId}`);

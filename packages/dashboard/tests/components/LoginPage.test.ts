@@ -18,12 +18,12 @@ describe("LoginPage", () => {
 		expect(wrapper.text()).toContain("Sign in");
 	});
 
-	it("has remember me toggle defaulting to true", async () => {
+	it("has remember me toggle defaulting to false", async () => {
 		const wrapper = await mountWithContext(LoginPage, {
 			initialRoute: "/auth/login",
 		});
 
-		expect(wrapper.vm.form.remind).toBe(true);
+		expect(wrapper.vm.form.remind).toBe(false);
 	});
 
 	it("calls authStore.LogIn on form submit", async () => {
@@ -68,7 +68,7 @@ describe("LoginPage", () => {
 		wrapper.vm.form.username = "admin";
 		wrapper.vm.form.password = "wrong";
 
-		await expect(wrapper.vm.onSubmit()).rejects.toThrow();
+		await wrapper.vm.onSubmit();
 		await flushPromises();
 
 		expect(wrapper.vm.showError).toBe("Invalid username or password");

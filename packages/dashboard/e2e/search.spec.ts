@@ -21,7 +21,9 @@ test.describe("Search", () => {
 		});
 
 		// Type search prefix
-		const searchInput = page.locator('input[placeholder="Search by prefix..."]');
+		const searchInput = page.locator(
+			'input[placeholder="Search by prefix..."]',
+		);
 		await searchInput.fill("e2e-search-b");
 		await searchInput.press("Enter");
 
@@ -29,12 +31,8 @@ test.describe("Search", () => {
 		await expect(page.locator("text=e2e-search-beta.txt")).toBeVisible({
 			timeout: 5_000,
 		});
-		await expect(
-			page.locator("text=e2e-search-alpha.txt"),
-		).not.toBeVisible();
-		await expect(
-			page.locator("text=e2e-search-gamma.txt"),
-		).not.toBeVisible();
+		await expect(page.locator("text=e2e-search-alpha.txt")).not.toBeVisible();
+		await expect(page.locator("text=e2e-search-gamma.txt")).not.toBeVisible();
 	});
 
 	test("clears search and shows all files again", async ({ page }) => {
@@ -44,7 +42,9 @@ test.describe("Search", () => {
 		});
 
 		// Search for beta
-		const searchInput = page.locator('input[placeholder="Search by prefix..."]');
+		const searchInput = page.locator(
+			'input[placeholder="Search by prefix..."]',
+		);
 		await searchInput.fill("e2e-search-b");
 		await searchInput.press("Enter");
 		await expect(page.locator("text=e2e-search-beta.txt")).toBeVisible({

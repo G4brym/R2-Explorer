@@ -1,116 +1,133 @@
 <template>
-  <div class="q-pa-md" style="height: 100%">
-    <div class="flex column" style="height: 100%">
-      <q-btn v-if="mainStore.apiReadonly" color="red" stack class="q-mb-lg" label="Read only" />
-      <q-btn v-else color="green" icon="add" stack class="q-mb-lg" label="New">
-        <q-menu>
-          <q-list>
-            <q-item clickable v-close-popup @click="$refs.createFile.open()">
-              <q-item-section>
-                <q-item-label>
-                  <q-icon name="note_add" size="sm" />
-                  New File
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-            <q-item clickable v-close-popup @click="$refs.createFolder.open()">
-              <q-item-section>
-                <q-item-label>
-                  <q-icon name="create_new_folder" size="sm" />
-                  New Folder
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-
-            <q-item clickable v-close-popup @click="$bus.emit('openFilesUploader')">
-              <q-item-section>
-                <q-item-label>
-                  <q-icon name="upload_file" size="sm" />
-                  Upload Files
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-
-            <q-item clickable v-close-popup @click="$bus.emit('openFoldersUploader')">
-              <q-item-section>
-                <q-item-label>
-                  <q-icon name="folder" size="sm" />
-                  Upload Folders
-                </q-item-label>
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </q-menu>
-      </q-btn>
-
-      <q-btn class="q-mb-sm" @click="gotoFiles" color="blue" icon="folder_copy" label="Files" stack />
-      <q-btn v-if="mainStore.config && mainStore.config.emailRouting !== false" class="q-mb-sm" @click="gotoEmail" color="blue" icon="email" label="Email" stack />
-
-      <q-btn class="q-mb-sm q-mt-auto q-mb-0" @click="infoPopup=true" color="secondary" icon="question_mark"
-             label="Info"
-             stack />
+  <div class="sidebar-content">
+    <div class="side-heading">Workspace</div>
+    <button class="create-btn" v-if="mainStore.canWrite(selectedBucket,folder) && selectedApp==='files'" @click="creating=!creating" :aria-expanded="creating"><Plus/>New<ChevronDown class="ml-auto"/></button>
+    <div v-else-if="!mainStore.canWrite(selectedBucket,folder)" class="read-only"><LockKeyhole/>Read only</div>
+    <div v-if="creating" class="menu create-menu" @click="creating=false" @keydown.esc="creating=false">
+      <button @click="$refs.createFile.open()"><FilePlus/>New File</button><button @click="$refs.createFolder.open()"><FolderPlus/>New Folder</button>
+      <hr/><button @click="$bus.emit('openFilesUploader')"><Upload/>Upload Files</button><button @click="$bus.emit('openFoldersUploader')"><FolderUp/>Upload Folders</button>
     </div>
+    <nav @click="$emit('navigate')">
+      <button :class="{current:selectedApp==='files'&&!$route.query.view}" @click="gotoFiles"><Files/>Files</button>
+      <button v-for="item in views" :key="item.name" :class="{current:$route.query.view===item.name}" @click="changeApp('files',item.name)"><component :is="item.icon"/>{{item.label}}</button>
+      <button v-if="mainStore.config.emailRouting!==false" :class="{current:selectedApp==='email'}" @click="gotoEmail"><Mail/>Email</button>
+      <RecycleBin v-if="mainStore.config.recycleBin && mainStore.isAdmin(selectedBucket) && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="$bus.emit('fetchFiles')"/>
+    </nav>
+    <div class="side-heading">Buckets</div>
+    <nav @click="$emit('navigate')"><button v-for="bucket in mainStore.buckets" :key="bucket.name" :title="bucket.name" @click="$router.push({name:'files-home',params:{bucket:bucket.name}})"><Database/><span class="truncate">{{bucket.name}}</span><span v-if="selectedBucket===bucket.name" class="dot"/></button></nav>
+    <div class="grow"/>
+    <div class="sidebar-bottom"><button @click="showInfo"><Info/>Info</button><span>v{{mainStore.version}}</span></div>
   </div>
-
-  <q-dialog v-model="infoPopup" persistent no-route-dismiss>
-    <q-card>
-      <q-card-section>
-        <div class="text-h6">🎉 Thank you for using R2-Explorer! 🚀</div>
-      </q-card-section>
-
-      <q-card-section class="q-pt-none">
-        You are running version <b>{{ mainStore.version }}</b><br>
-        <template v-if="updateAvailable">
-          Latest version is <b>{{latestVersion}}</b>, learn how to <a href="https://r2explorer.com/getting-started/updating-your-project/" target="_blank">update your instance here</a>.<br>
-        </template>
-        <br>
-        <template v-if="mainStore.auth">
-          <b>Authentication</b><br>
-          Method: {{ mainStore.auth.type }}<br>
-          Username: {{ mainStore.auth.username }}
-        </template>
-        <template v-else>
-          Not authenticated
-        </template>
-        <br><br>
-        <b>Server Configuration</b><br>
-        {{ JSON.stringify(mainStore.config, null, 2) }}
-      </q-card-section>
-
-      <q-card-actions align="right">
-        <q-btn flat label="OK" color="primary" v-close-popup />
-      </q-card-actions>
-    </q-card>
-  </q-dialog>
-
-  <create-folder ref="createFolder" />
-  <create-file ref="createFile" />
+  <UiModal v-model="infoPopup" title="About"><div class="card p-5 space-y-3"><h2>Thank you for using R2-Explorer!</h2><p>You are running version <b>{{mainStore.version}}</b></p><p v-if="mainStore.auth">{{mainStore.auth.username}} · {{mainStore.auth.type}}</p><p v-else>Not authenticated</p><p v-if="updateAvailable"><a href="https://r2explorer.com/getting-started/updating-your-project/" target="_blank" rel="noopener">Update to {{latestVersion}}</a></p><h3>Server Configuration</h3><pre>{{JSON.stringify(mainStore.config,null,2)}}</pre><footer class="actions"><UiAction label="OK" data-dismiss/></footer></div></UiModal>
+  <create-folder ref="createFolder"/><create-file ref="createFile"/>
 </template>
-
 <script>
 import CreateFile from "components/files/CreateFile.vue";
 import CreateFolder from "components/files/CreateFolder.vue";
+import RecycleBin from "components/files/RecycleBin.vue";
+import {
+	ChevronDown,
+	Clock,
+	Database,
+	FilePlus,
+	Files,
+	FolderPlus,
+	FolderUp,
+	HardDrive,
+	Info,
+	LockKeyhole,
+	Mail,
+	Plus,
+	Star,
+	Upload,
+} from "lucide-vue-next";
+import { ROOT_FOLDER, decode } from "src/appUtils";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
 export default defineComponent({
 	name: "LeftSidebar",
 	data: () => ({
+		creating: false,
 		infoPopup: false,
 		updateAvailable: false,
 		latestVersion: "",
 	}),
-	components: { CreateFolder, CreateFile },
+	emits: ["navigate"],
+	components: {
+		CreateFolder,
+		CreateFile,
+		ChevronDown,
+		Database,
+		Files,
+		FilePlus,
+		FolderPlus,
+		FolderUp,
+		Info,
+		LockKeyhole,
+		Mail,
+		Plus,
+		Upload,
+		RecycleBin,
+	},
+	mounted() {
+		this.dismiss = (event) => {
+			if (!event.target.closest(".create-menu,.create-btn"))
+				this.creating = false;
+		};
+		document.addEventListener("pointerdown", this.dismiss);
+		this.$bus.on("newFolder", this.newFolder);
+		this.$bus.on("newFile", this.newFile);
+		this.$bus.on("info", this.showInfo);
+	},
+	beforeUnmount() {
+		document.removeEventListener("pointerdown", this.dismiss);
+		this.$bus.off("newFolder", this.newFolder);
+		this.$bus.off("newFile", this.newFile);
+		this.$bus.off("info", this.showInfo);
+	},
 	methods: {
+		async checkUpdates() {
+			try {
+				const resp = await fetch(
+					"https://api.github.com/repos/G4brym/R2-Explorer/releases/latest",
+				);
+				if (!resp.ok) {
+					console.log("Unable to retrieve latest r2-explorer updates :(");
+					console.log(
+						"Manually check them here: https://github.com/G4brym/R2-Explorer/releases",
+					);
+				} else {
+					const parsed = await resp.json();
+					const latestVersion = parsed.tag_name.replace("v", "");
+					if (this.isUpdateAvailable(this.mainStore.version, latestVersion)) {
+						this.latestVersion = latestVersion;
+						this.updateAvailable = true;
+					}
+				}
+			} catch {}
+		},
+
+		newFolder() {
+			this.$refs.createFolder.open();
+		},
+		newFile() {
+			this.$refs.createFile.open();
+		},
+		showInfo() {
+			this.infoPopup = true;
+			this.checkUpdates();
+		},
 		gotoEmail: function () {
 			if (this.selectedApp !== "email") this.changeApp("email");
 		},
 		gotoFiles: function () {
-			if (this.selectedApp !== "files") this.changeApp("files");
+			this.changeApp("files");
 		},
-		changeApp: function (app) {
+		changeApp: function (app, view) {
 			this.$router.push({
 				name: `${app}-home`,
+				query: view ? { view } : {},
 				params: { bucket: this.selectedBucket },
 			});
 		},
@@ -134,6 +151,12 @@ export default defineComponent({
 		},
 	},
 	computed: {
+		folder() {
+			const path = this.$route.params.folder;
+			return this.selectedApp === "files" && path && path !== ROOT_FOLDER
+				? decode(path)
+				: "";
+		},
 		selectedBucket: function () {
 			return this.$route.params.bucket;
 		},
@@ -141,37 +164,17 @@ export default defineComponent({
 			return this.$route.name?.split("-")[0] || "files";
 		},
 	},
-	async mounted() {
-		const resp = await fetch(
-			"https://api.github.com/repos/G4brym/R2-Explorer/releases/latest",
-		);
-		if (!resp.ok) {
-			console.log("Unable to retrieve latest r2-explorer updates :(");
-			console.log(
-				"Manually check them here: https://github.com/G4brym/R2-Explorer/releases",
-			);
-		} else {
-			const parsed = await resp.json();
-			const latestVersion = parsed.tag_name.replace("v", "");
-			if (this.isUpdateAvailable(this.mainStore.version, latestVersion)) {
-				this.latestVersion = latestVersion;
-				this.updateAvailable = true;
-			}
-		}
-	},
 	setup() {
 		const mainStore = useMainStore();
 
 		return {
+			views: [
+				{ label: "Favorites", name: "favorites", icon: Star },
+				{ label: "Recent", name: "recent", icon: Clock },
+				{ label: "Storage", name: "storage", icon: HardDrive },
+			],
 			mainStore,
 		};
 	},
 });
 </script>
-
-<style scoped>
-.q-btn {
-  max-width: 100%;
-  padding: 4px;
-}
-</style>

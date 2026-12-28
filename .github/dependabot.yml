@@ -17,6 +17,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # v2 requires Changesets CLI v3; upgrade both together
+      - dependency-name: "changesets/action"
+        update-types: ["version-update:semver-major"]
     groups:
       github-actions:
         patterns:

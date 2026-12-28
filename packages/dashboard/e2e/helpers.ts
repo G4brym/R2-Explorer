@@ -61,10 +61,7 @@ export async function createFolder(
 /**
  * Delete an object from the test bucket.
  */
-export async function deleteObject(
-	request: APIRequestContext,
-	key: string,
-) {
+export async function deleteObject(request: APIRequestContext, key: string) {
 	const encoded = encodeKey(key);
 	await request.post(`${BASE}/api/buckets/${BUCKET}/delete`, {
 		data: { key: encoded },
@@ -88,6 +85,7 @@ export async function seedEmail(
 		read?: boolean;
 		hasAttachments?: boolean;
 		date?: string;
+		attachments?: object[];
 	},
 ) {
 	const emailJson = JSON.stringify({
@@ -97,7 +95,7 @@ export async function seedEmail(
 		date: opts.date ?? new Date().toISOString(),
 		text: opts.body ?? `Body of: ${opts.subject}`,
 		html: opts.html ?? `<p>${opts.body ?? opts.subject}</p>`,
-		attachments: [],
+		attachments: opts.attachments ?? [],
 	});
 
 	const key = `.r2-explorer/emails/inbox/${name}.json`;

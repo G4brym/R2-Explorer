@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { admin, allowed, canBrowse } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class ListObjects extends OpenAPIRoute {
@@ -39,16 +40,27 @@ export class ListObjects extends OpenAPIRoute {
 			});
 		}
 
-		return await bucket.list({
+		const prefix = data.query.prefix
+			? decodeURIComponent(escape(atob(data.query.prefix)))
+			: "";
+		if (!canBrowse(c, bucketName, prefix))
+			return c.text("Permission denied", 403);
+		const page = await bucket.list({
 			limit: data.query.limit,
-			prefix: data.query.prefix
-				? decodeURIComponent(escape(atob(data.query.prefix)))
-				: undefined,
+			prefix,
 			cursor: data.query.cursor,
 			startAfter: data.query.startAfter,
 			delimiter: data.query.delimiter ? data.query.delimiter : "",
 			// @ts-ignore
 			include: data.query.include,
 		});
+		if (admin(c, bucketName)) return page;
+		return {
+			...page,
+			objects: page.objects.filter((o) => allowed(c, bucketName, o.key)),
+			delimitedPrefixes: page.delimitedPrefixes.filter((key) =>
+				canBrowse(c, bucketName, key),
+			),
+		};
 	}
 }

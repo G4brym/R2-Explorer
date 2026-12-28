@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
 export class DeleteShareLink extends OpenAPIRoute {
@@ -31,6 +32,7 @@ export class DeleteShareLink extends OpenAPIRoute {
 	async handle(c: AppContext) {
 		const data = await this.getValidatedData<typeof this.schema>();
 
+		requireAdmin(c, data.params.bucket);
 		const bucketName = data.params.bucket;
 		const bucket = c.env[bucketName] as R2Bucket | undefined;
 

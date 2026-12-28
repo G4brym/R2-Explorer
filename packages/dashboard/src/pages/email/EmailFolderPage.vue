@@ -1,107 +1,7 @@
-<template>
-  <q-page class="">
-    <div class="">
-      <q-infinite-scroll ref="infScroll" :disable="loadMoreAutomatically" @load="loadNextPage" :offset="250"
-                         :debounce="100">
-        <q-table
-          ref="table"
-          :rows="rows"
-          :columns="columns"
-          row-key="name"
-          :loading="loading"
-          :hide-pagination="true"
-          :rows-per-page-options="[0]"
-          :flat="true"
-          table-class="email-list"
-          @row-click="rowClick">
-
-          <template v-slot:loading>
-            <div class="full-width q-my-lg">
-              <h6 class="flex items-center justify-center">
-                <q-spinner
-                  color="primary"
-                  size="xl"
-                />
-              </h6>
-            </div>
-          </template>
-
-          <template v-slot:body-cell="prop">
-            <q-td :props="prop" :class="rowClass(prop)">
-              {{ prop.value }}
-            </q-td>
-          </template>
-
-          <template v-slot:header>
-            <tr class="q-mb-md">
-              <th class="text-left">
-                <q-btn color="green" icon="refresh" :loading="loading" @click="fetchFiles">
-                  <template v-slot:loading>
-                    <q-spinner
-                      color="white"
-                    />
-                  </template>
-                </q-btn>
-              </th>
-            </tr>
-          </template>
-
-          <template v-slot:body-cell-sender="prop">
-            <q-td :props="prop" class="email-sender" :class="rowClass(prop)">
-              <div class="flex column">
-                <div class="flex">
-                  <div class="mobile-title">
-                    {{ prop.value }}
-                  </div>
-                  <div class="mobile-last-modified mobile-subject">
-                    {{prop.row.lastModified}}
-                    <q-icon v-if="prop.row.has_attachments" name="attachment" size="sm" color="black" />
-                  </div>
-                </div>
-                <div class="email-subject mobile-subject">
-                  {{prop.row.subject}}
-                </div>
-              </div>
-            </q-td>
-          </template>
-
-          <template v-slot:body-cell-subject="prop">
-            <q-td :props="prop" class="email-subject" :class="rowClass(prop)">
-              {{ prop.value }}
-            </q-td>
-          </template>
-
-          <template v-slot:no-data>
-            <div class="full-width q-my-lg" v-if="!loading">
-              <h6 class="flex items-center justify-center">
-                <q-icon name="alternate_email" color="orange" size="lg" />
-                This bucket doesn't have Emails
-              </h6>
-            </div>
-          </template>
-
-          <template v-slot:body-cell-has_attachments="prop">
-            <q-td :props="prop" :class="rowClass(prop)">
-              <q-icon v-if="prop.row.has_attachments" name="attachment" size="sm" color="black" />
-              <q-icon v-else size="sm" color="white" />
-            </q-td>
-          </template>
-        </q-table>
-        <template v-if="!hasMorePages">
-          <div class="row justify-center q-my-md">
-            <span>No more emails to load</span>
-          </div>
-        </template>
-        <template v-slot:loading>
-          <div class="row justify-center q-my-md">
-            <q-spinner-dots color="primary" size="40px" />
-          </div>
-        </template>
-      </q-infinite-scroll>
-    </div>
-  </q-page>
-</template>
-
+<template><section class="browser"><header class="page-title mb-5"><h1>Inbox</h1><UiAction icon="refresh" label="Refresh" :loading="loading" @click="fetchFiles"/></header>
+<div class="skeleton" v-if="loading"/><table class="file-table mailbox" v-else><thead><tr><th>Sender</th><th>Subject</th><th>Received</th></tr></thead><tbody>
+<tr v-for="row in rows" :key="row.key" tabindex="0" :class="rowClass({row})" @click="rowClick($event,row)" @keydown.enter="rowClick($event,row)"><td class="email-sender">{{row.sender}}</td><td class="email-subject">{{row.subject}} <UiIcon v-if="row.has_attachments" name="attachment"/></td><td>{{row.lastModified}}</td></tr></tbody></table>
+<p v-if="!loading&&!rows.length" class="empty">This bucket doesn't have Emails</p><button v-if="!loading&&hasMorePages" @click="more">Load more emails</button></section></template>
 <script>
 import { api } from "boot/axios";
 import { useMainStore } from "stores/main-store";
@@ -114,39 +14,9 @@ export default defineComponent({
 		timeInterval: null,
 		indexCursors: null,
 		loading: false,
-		loadMoreAutomatically: true,
+		page: 0,
 		hasMorePages: true,
 		rows: [],
-		columns: [
-			{
-				name: "sender",
-				required: true,
-				field: "sender",
-				align: "left",
-				sortable: false,
-			},
-			{
-				name: "subject",
-				required: true,
-				field: "subject",
-				align: "left",
-				sortable: false,
-			},
-			{
-				name: "lastModified",
-				required: true,
-				align: "left",
-				field: "lastModified",
-				sortable: false,
-			},
-			{
-				name: "has_attachments",
-				required: true,
-				align: "left",
-				field: "has_attachments",
-				sortable: false,
-			},
-		],
 	}),
 	computed: {
 		selectedBucket: function () {
@@ -160,6 +30,15 @@ export default defineComponent({
 		},
 	},
 	methods: {
+		async more() {
+			this.loading = true;
+			try {
+				await this.loadNextPage(++this.page, () => {});
+				this.hasMorePages = this.page + 1 < this.indexCursors.length;
+			} finally {
+				this.loading = false;
+			}
+		},
 		rowClass: (prop) =>
 			prop.row.customMetadata.read === "true" ? "email-read" : "email-unread",
 		rowClick: function (evt, row, index) {
@@ -249,7 +128,7 @@ export default defineComponent({
 				await this.loadIndexPage(page);
 			} else {
 				// No more pages to load
-				this.loadMoreAutomatically = true;
+
 				this.hasMorePages = false;
 			}
 
@@ -264,10 +143,8 @@ export default defineComponent({
 			this.indexCursors = indexData.cursors.reverse();
 
 			await this.loadNextPage(0, () => {});
-			await this.$refs.infScroll.setIndex(0); // First page is 0
-			await this.$refs.infScroll.poll();
-
-			this.loadMoreAutomatically = false;
+			this.page = 0;
+			this.hasMorePages = this.indexCursors.length > 1;
 
 			this.loading = false;
 		},
@@ -326,95 +203,3 @@ export default defineComponent({
 	},
 });
 </script>
-
-<style>
-.email-read {
-  background-color: #f3f7f9;
-  color: grey;
-}
-
-.email-unread {
-  font-weight: 500;
-}
-
-.email-sender {
-  width: 200px;
-  overflow-x: hidden;
-  white-space: nowrap;
-  flex-shrink: 0;
-  text-overflow: ellipsis;
-
-  .mobile-subject {
-    display: none;
-  }
-
-  @media (max-width: 992px) {
-    width: 100%;
-    height: auto !important;
-
-    .mobile-subject {
-      display: block;
-    }
-
-    .mobile-title {
-      font-size: 18px;
-    }
-
-    .mobile-last-modified {
-      margin-right: 0;
-      margin-left: auto;
-      align-self: end;
-    }
-
-    .email-subject {
-      font-size: 14px;
-      max-width: 100%;
-    }
-  }
-}
-
-.email-subject {
-  overflow-x: hidden;
-  white-space: nowrap;
-  flex-grow: 1;
-  text-overflow: ellipsis;
-}
-
-.email-list table, .email-list tbody, .email-list thead {
-  width: 100%;
-  display: block;
-}
-
-.email-list thead {
-  th {
-    border: 0;
-
-     &:hover {
-       border: 0;
-     }
-  }
-}
-
-.email-list td {
-  vertical-align: middle !important;
-
-  @media (max-width: 992px) {
-    &:not(.email-sender) {
-      display: none;
-    }
-  }
-}
-
-.email-list tbody tr {
-  display: flex;
-  width: 100%;
-  justify-content: center;
-
-//width: 100%; //display: block;
-
-  &:hover {
-    box-shadow: 0 2px 2px -2px gray;
-    z-index: 10
-  }
-}
-</style>
