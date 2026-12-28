@@ -6,6 +6,84 @@ import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { insertShare, openShare } from "../shares";
 
+type ShareInput = {
+	shareId?: string;
+	expiresIn?: number;
+	password?: string;
+	maxDownloads?: number;
+};
+
+/** Creates a link, or changes it when `shareId` is set. */
+export async function saveShare(
+	c: AppContext,
+	bucketName: string,
+	key: string,
+	input: ShareInput,
+) {
+	requireAdmin(c, bucketName);
+	const bucket = c.env[bucketName];
+	// Verify the file exists
+	if (!key || key.startsWith(".r2-explorer/"))
+		throw new HTTPException(400, {
+			message: "Cannot share internal objects",
+		});
+	const fileExists = key.endsWith("/")
+		? (await bucket.list({ prefix: key, limit: 1 })).objects.length
+		: await bucket.head(key);
+	if (!fileExists) {
+		throw new HTTPException(404, {
+			message: `File not found: ${key}`,
+		});
+	}
+
+	const db = c.env.DB;
+	const editing = input.shareId;
+	const shareId = editing ?? crypto.randomUUID().replaceAll("-", "");
+	const previous = editing ? await openShare(c, shareId) : null;
+	if (editing && (previous?.key !== key || previous.bucket !== bucketName))
+		throw new HTTPException(404, { message: "Share link not found" });
+	// An empty password removes it
+	const passwordHash = input.password
+		? await hashPassword(input.password)
+		: input.password === undefined
+			? (previous?.password_hash ?? null)
+			: null;
+	const expiresAt =
+		editing && input.expiresIn === undefined
+			? previous?.expires_at
+			: input.expiresIn
+				? Date.now() + input.expiresIn * 1000
+				: null;
+	const maxDownloads = input.maxDownloads ?? previous?.max_downloads ?? 0;
+
+	if (previous) {
+		const { meta } = await db
+			.prepare(
+				"UPDATE shares SET expires_at=?,password_hash=?,max_downloads=? WHERE id=?",
+			)
+			.bind(expiresAt, passwordHash, maxDownloads, shareId)
+			.run();
+		if (!meta.changes)
+			throw new HTTPException(404, { message: "Share link not found" });
+	} else
+		await insertShare(db, {
+			id: shareId,
+			bucket: bucketName,
+			key,
+			expires_at: expiresAt,
+			password_hash: passwordHash,
+			max_downloads: maxDownloads,
+			downloads: 0,
+			created_by: c.get("authentication_username") || "anonymous",
+			created_at: Date.now(),
+		}).run();
+
+	// Construct share URL
+	const shareUrl = `${new URL(c.req.url).origin}/share/${shareId}`;
+
+	return { shareId, shareUrl, expiresAt: expiresAt ?? undefined };
+}
+
 export class CreateShareLink extends OpenAPIRoute {
 	schema = {
 		operationId: "post-bucket-create-share-link",
@@ -73,66 +151,6 @@ export class CreateShareLink extends OpenAPIRoute {
 			escape(atob(data.params.key.replaceAll("-", "+").replaceAll("_", "/"))),
 		);
 
-		// Verify the file exists
-		if (!key || key.startsWith(".r2-explorer/"))
-			return c.text("Cannot share internal objects", 400);
-		const fileExists = key.endsWith("/")
-			? (await bucket.list({ prefix: key, limit: 1 })).objects.length
-			: await bucket.head(key);
-		if (!fileExists) {
-			throw new HTTPException(404, {
-				message: `File not found: ${key}`,
-			});
-		}
-
-		const db = c.env.DB;
-		const editing = data.body.shareId;
-		const shareId = editing ?? crypto.randomUUID().replaceAll("-", "");
-		const previous = editing ? await openShare(c, shareId) : null;
-		if (editing && (previous?.key !== key || previous.bucket !== bucketName))
-			return c.notFound();
-		// An empty password removes it
-		const passwordHash = data.body.password
-			? await hashPassword(data.body.password)
-			: data.body.password === undefined
-				? (previous?.password_hash ?? null)
-				: null;
-		const expiresAt =
-			editing && data.body.expiresIn === undefined
-				? previous?.expires_at
-				: data.body.expiresIn
-					? Date.now() + data.body.expiresIn * 1000
-					: null;
-		const maxDownloads = data.body.maxDownloads ?? previous?.max_downloads ?? 0;
-
-		if (previous) {
-			const { meta } = await db
-				.prepare(
-					"UPDATE shares SET expires_at=?,password_hash=?,max_downloads=? WHERE id=?",
-				)
-				.bind(expiresAt, passwordHash, maxDownloads, shareId)
-				.run();
-			if (!meta.changes) return c.notFound();
-		} else
-			await insertShare(db, {
-				id: shareId,
-				bucket: bucketName,
-				key,
-				expires_at: expiresAt,
-				password_hash: passwordHash,
-				max_downloads: maxDownloads,
-				downloads: 0,
-				created_by: c.get("authentication_username") || "anonymous",
-				created_at: Date.now(),
-			}).run();
-
-		// Construct share URL
-		const shareUrl = `${new URL(c.req.url).origin}/share/${shareId}`;
-
-		return c.json({
-			shareId,
-			shareUrl,
-			expiresAt: expiresAt ?? undefined,
-		});
+		return c.json(await saveShare(c, bucketName, key, data.body));
 	}
 }

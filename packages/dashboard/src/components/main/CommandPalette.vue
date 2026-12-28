@@ -26,6 +26,7 @@ const choices = computed(() => {
 	const commands = ["Files", "Favorites", "Recent", "Storage", "Info"];
 	if (store.config.apps?.photos) commands.push("Photos");
 	if (store.config.apps?.notes) commands.push("Notes");
+	if (store.auth?.username) commands.push("Access tokens");
 	if (route.name?.toString().startsWith("files-")) {
 		commands.push("Search files", "Toggle grid", "Manage columns");
 		if (store.isAdmin(bucket)) commands.push("Manage shares");
@@ -47,6 +48,7 @@ function execute(label: string) {
 		"Manage shares": "shares",
 		"Manage columns": "columns",
 		Info: "info",
+		"Access tokens": "tokens",
 	};
 	if (actions[label]) {
 		requestAnimationFrame(() => bus?.emit(actions[label]));

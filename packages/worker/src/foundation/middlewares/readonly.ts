@@ -4,7 +4,13 @@ import type { AppContext } from "../../types";
 export async function readOnlyMiddleware(c: AppContext, next: Next) {
 	const config = c.get("config");
 
-	if (config.readonly === true && !["GET", "HEAD"].includes(c.req.method)) {
+	// Tokens aren't files, and it must always be possible to revoke one
+	const tokens = /^\/api\/v2\/tokens(\/|$)/.test(c.req.path);
+	if (
+		config.readonly === true &&
+		!tokens &&
+		!["GET", "HEAD"].includes(c.req.method)
+	) {
 		return Response.json(
 			{
 				success: false,

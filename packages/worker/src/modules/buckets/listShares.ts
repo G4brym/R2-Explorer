@@ -5,6 +5,41 @@ import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { type Share, importShares } from "../shares";
 
+export async function listShares(
+	c: AppContext,
+	bucketName: string,
+	cursor = "",
+) {
+	requireAdmin(c, bucketName);
+	const bucket = c.env[bucketName];
+	await importShares(c.env.DB, bucket, bucketName);
+	const [before, beforeId] = cursor.split(":");
+	const { results } = await c.env.DB.prepare(
+		"SELECT * FROM shares WHERE bucket=?1 AND (?2='' OR created_at<?3 OR (created_at=?3 AND id<?4)) ORDER BY created_at DESC,id DESC LIMIT 26",
+	)
+		.bind(bucketName, before, Number(before) || 0, beforeId ?? "")
+		.all<Share>();
+	const page = results.slice(0, 25);
+	const last = page.at(-1);
+	const origin = new URL(c.req.url).origin;
+
+	return {
+		shares: page.map((share) => ({
+			shareId: share.id,
+			shareUrl: `${origin}/share/${share.id}`,
+			key: share.key,
+			expiresAt: share.expires_at ?? undefined,
+			maxDownloads: share.max_downloads || undefined,
+			currentDownloads: share.downloads,
+			createdBy: share.created_by,
+			createdAt: share.created_at,
+			isExpired: !!share.expires_at && Date.now() > share.expires_at,
+			hasPassword: !!share.password_hash,
+		})),
+		cursor: results.length > 25 ? `${last?.created_at}:${last?.id}` : null,
+	};
+}
+
 export class ListShares extends OpenAPIRoute {
 	schema = {
 		operationId: "get-bucket-shares",
@@ -60,31 +95,6 @@ export class ListShares extends OpenAPIRoute {
 			});
 		}
 
-		await importShares(c.env.DB, bucket, bucketName);
-		const [before, beforeId] = (data.query.cursor ?? "").split(":");
-		const { results } = await c.env.DB.prepare(
-			"SELECT * FROM shares WHERE bucket=?1 AND (?2='' OR created_at<?3 OR (created_at=?3 AND id<?4)) ORDER BY created_at DESC,id DESC LIMIT 26",
-		)
-			.bind(bucketName, before, Number(before) || 0, beforeId ?? "")
-			.all<Share>();
-		const page = results.slice(0, 25);
-		const last = page.at(-1);
-		const origin = new URL(c.req.url).origin;
-
-		return c.json({
-			shares: page.map((share) => ({
-				shareId: share.id,
-				shareUrl: `${origin}/share/${share.id}`,
-				key: share.key,
-				expiresAt: share.expires_at ?? undefined,
-				maxDownloads: share.max_downloads || undefined,
-				currentDownloads: share.downloads,
-				createdBy: share.created_by,
-				createdAt: share.created_at,
-				isExpired: !!share.expires_at && Date.now() > share.expires_at,
-				hasPassword: !!share.password_hash,
-			})),
-			cursor: results.length > 25 ? `${last?.created_at}:${last?.id}` : null,
-		});
+		return c.json(await listShares(c, bucketName, data.query.cursor));
 	}
 }

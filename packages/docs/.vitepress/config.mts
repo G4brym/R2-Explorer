@@ -43,6 +43,7 @@ export default defineConfig({
             { text: 'Migrating to 2.0', link: '/guides/migrating-to-2.0' },
             { text: 'Photos', link: '/guides/photos' },
             { text: 'Notes', link: '/guides/notes' },
+            { text: 'API', link: '/guides/api' },
             { text: 'Sharable Links', link: '/guides/sharable-links' },
             { text: 'Resumable Uploads', link: '/guides/resumable-uploads' },
             { text: 'Troubleshooting', link: '/guides/troubleshooting' },

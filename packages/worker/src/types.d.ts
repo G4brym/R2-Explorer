@@ -18,6 +18,13 @@ export type Grant = {
 	public?: boolean;
 };
 
+/** What an access token can do, an empty bucket means all of them. */
+export type TokenScope = {
+	role: Grant["role"];
+	bucket: string;
+	prefix: string;
+};
+
 export type AuthConfig =
 	| { users: User | User[]; access?: undefined }
 	| { access: { team: string; audience: string }; users?: undefined };
@@ -54,5 +61,6 @@ export type AppVariables = {
 	config: R2ExplorerConfig;
 	authentication_type?: string;
 	authentication_username?: string;
+	token?: TokenScope;
 } & CloudflareAccessVariables;
 export type AppContext = Context<{ Bindings: AppEnv; Variables: AppVariables }>;

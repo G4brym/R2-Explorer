@@ -75,6 +75,8 @@ Before you update, change your Email Routing rules, or new emails will be reject
 - **Search index:** `searchIndex: true` uses the `DB` database. Remove the `EXPLORER_INDEX` binding and your calls to
   `indexBucket`, the cron trigger replaces them.
 - **Notes and Photos** are new. Turn them off with `apps: { notes: false, photos: false }`.
+- **API:** there is a new [`/api/v2`](./api.md) with access tokens. The API without a version is used by the dashboard and can
+  change at any time.
 - `move` and `copy` answer `409` instead of replacing an existing file, unless `replace: true` is sent.
 
 ## Going back

@@ -16,6 +16,10 @@ const migrations = [
 		"CREATE TABLE IF NOT EXISTS album_photos(album TEXT,photo TEXT,added INTEGER NOT NULL,PRIMARY KEY(album,photo))",
 	],
 	["CREATE TABLE IF NOT EXISTS revoked_shares(id TEXT PRIMARY KEY)"],
+	[
+		"CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,name TEXT NOT NULL,user TEXT NOT NULL,role TEXT NOT NULL,bucket TEXT NOT NULL,prefix TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER,used_at INTEGER)",
+		"CREATE INDEX IF NOT EXISTS tokens_by_user ON tokens(user,created_at)",
+	],
 ];
 
 export async function migrate(db: D1Database) {

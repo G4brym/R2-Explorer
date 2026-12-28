@@ -70,6 +70,7 @@ R2-Explorer transforms your Cloudflare R2 storage experience with a modern, user
   - Folder upload support
 
 - **🖼️ Photos** - Timeline, albums and favorites on top of the photos in your bucket
+- **🔑 API** - Readable paths and access tokens limited to a bucket or folder
 - **📝 Notes** - Markdown notes saved as normal files
 
 ## Installation Methods

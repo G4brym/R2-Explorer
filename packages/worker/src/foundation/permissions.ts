@@ -1,8 +1,33 @@
 import { HTTPException } from "hono/http-exception";
-import type { AppContext, Grant } from "../types";
+import type { AppContext, Grant, TokenScope } from "../types";
 
 // Grants are additive. An absent policy preserves the existing authentication model.
 export function grants(c: AppContext, bucket: string): Grant[] {
+	const token = c.get("token");
+	const own = userGrants(c, bucket);
+	return token ? limit(own, bucket, token) : own;
+}
+
+const roles = ["reader", "editor", "admin"] as const;
+
+/** A token never has more access than the person that created it has now. */
+function limit(own: Grant[], bucket: string, token: TokenScope): Grant[] {
+	if (token.bucket && token.bucket !== bucket) return [];
+	return own.flatMap((grant) => {
+		const mine = grant.prefix ?? "";
+		const prefix = mine.startsWith(token.prefix)
+			? mine
+			: token.prefix.startsWith(mine)
+				? token.prefix
+				: null;
+		if (prefix === null) return [];
+		const role =
+			roles[Math.min(roles.indexOf(grant.role), roles.indexOf(token.role))];
+		return [{ ...grant, prefix, role }];
+	});
+}
+
+function userGrants(c: AppContext, bucket: string): Grant[] {
 	const { permissions } = c.get("config");
 	if (!permissions) return [{ bucket, role: "admin" }];
 	const user = c.get("authentication_username");

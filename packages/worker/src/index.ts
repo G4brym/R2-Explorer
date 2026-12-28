@@ -14,6 +14,8 @@ import { configProblem, retentionDays } from "./foundation/config";
 import { migrate } from "./foundation/database";
 import { readOnlyMiddleware } from "./foundation/middlewares/readonly";
 import { settings } from "./foundation/settings";
+import { apiErrors, errorBody, registerApi } from "./modules/api/index";
+import { tokenAuth } from "./modules/api/tokens";
 import { CopyObject } from "./modules/buckets/copyObject";
 import { CreateFolder } from "./modules/buckets/createFolder";
 import { CreateShareLink } from "./modules/buckets/createShareLink";
@@ -95,6 +97,10 @@ function createApp(config: R2ExplorerConfig) {
 		app.use("/api/*", cors());
 	}
 
+	// Outside of everything that can fail
+	app.use("/api/v2/*", apiErrors);
+	app.use("/api/v2/*", tokenAuth);
+
 	if (config.readonly === true) {
 		app.use("/api/*", readOnlyMiddleware);
 	}
@@ -106,6 +112,7 @@ function createApp(config: R2ExplorerConfig) {
 	if (access) {
 		const verify = cloudflareAccess(access.team);
 		app.use("/api/*", async (c, next) => {
+			if (c.get("token")) return next();
 			if (
 				publicRead &&
 				!c.req.header("cf-access-jwt-assertion") &&
@@ -155,7 +162,9 @@ function createApp(config: R2ExplorerConfig) {
 			},
 		});
 		app.use("/api/*", (c, next) =>
-			publicRead && !c.req.header("Authorization") ? next() : verify(c, next),
+			c.get("token") || (publicRead && !c.req.header("Authorization"))
+				? next()
+				: verify(c, next),
 		);
 	}
 
@@ -183,6 +192,7 @@ function createApp(config: R2ExplorerConfig) {
 		await next();
 	});
 
+	registerApi(app);
 	openapi.get("/api/server/config", GetInfo);
 	if (config.apps?.notes !== false) registerNotes(app);
 	if (config.apps?.photos !== false) registerPhotos(app);
@@ -259,12 +269,12 @@ export function R2Explorer(input: ConfigInput = {}) {
 	return {
 		async fetch(request: Request, env: unknown, context: ExecutionContext) {
 			const { app, problem } = load(env as AppEnv);
-			if (
-				problem !== null &&
-				/^\/(api|share)(\/|$)/.test(new URL(request.url).pathname)
-			)
+			const { pathname } = new URL(request.url);
+			if (problem !== null && /^\/(api|share)(\/|$)/.test(pathname))
 				return Response.json(
-					{ code: "setup_required", message: problem },
+					pathname.startsWith("/api/v2/")
+						? errorBody("setup_required", problem)
+						: { code: "setup_required", message: problem },
 					{ status: 503, headers: { "Cache-Control": "no-store" } },
 				);
 			if (!app)
@@ -284,6 +294,10 @@ export function R2Explorer(input: ConfigInput = {}) {
 			await db
 				.prepare("DELETE FROM share_attempts WHERE reset_at<?")
 				.bind(Date.now())
+				.run();
+			await db
+				.prepare("DELETE FROM tokens WHERE expires_at<?")
+				.bind(Date.now() - 30 * 24 * 60 * 60 * 1000)
 				.run();
 			for (const [name, bucket] of Object.entries(env as AppEnv)) {
 				if (!isBucket(bucket)) continue;

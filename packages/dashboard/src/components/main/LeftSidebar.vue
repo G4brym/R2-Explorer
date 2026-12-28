@@ -18,15 +18,18 @@
     <div class="side-heading">Buckets</div>
     <nav @click="$emit('navigate')"><button v-for="bucket in mainStore.buckets" :key="bucket.name" :title="bucket.name" @click="$router.push({name:'files-home',params:{bucket:bucket.name}})"><Database/><span class="truncate">{{bucket.name}}</span><span v-if="selectedBucket===bucket.name" class="dot"/></button></nav>
     <div class="grow"/>
+    <nav v-if="mainStore.auth?.username" @click="$emit('navigate')"><button @click="tokensOpen=true"><KeyRound/>Access tokens</button></nav>
     <div class="sidebar-bottom"><button @click="showInfo"><Info/>Info</button><span>v{{mainStore.version}}</span></div>
   </div>
   <UiModal v-model="infoPopup" title="About"><div class="card p-5 space-y-3"><h2>Thank you for using R2-Explorer!</h2><p>You are running version <b>{{mainStore.version}}</b></p><p v-if="mainStore.auth">{{mainStore.auth.username}} · {{mainStore.auth.type}}</p><p v-else>Not authenticated</p><p v-if="updateAvailable"><a href="https://r2explorer.com/getting-started/updating-your-project/" target="_blank" rel="noopener">Update to {{latestVersion}}</a></p><h3>Server Configuration</h3><pre>{{JSON.stringify(mainStore.config,null,2)}}</pre><footer class="actions"><UiAction label="OK" data-dismiss/></footer></div></UiModal>
+  <AccessTokens v-model="tokensOpen"/>
   <create-folder ref="createFolder"/><create-file ref="createFile"/>
 </template>
 <script>
 import CreateFile from "components/files/CreateFile.vue";
 import CreateFolder from "components/files/CreateFolder.vue";
 import RecycleBin from "components/files/RecycleBin.vue";
+import AccessTokens from "components/main/AccessTokens.vue";
 import {
 	ChevronDown,
 	Clock,
@@ -38,6 +41,7 @@ import {
 	HardDrive,
 	Images,
 	Info,
+	KeyRound,
 	LockKeyhole,
 	NotebookPen,
 	Plus,
@@ -53,11 +57,14 @@ export default defineComponent({
 	data: () => ({
 		creating: false,
 		infoPopup: false,
+		tokensOpen: false,
 		updateAvailable: false,
 		latestVersion: "",
 	}),
 	emits: ["navigate"],
 	components: {
+		AccessTokens,
+		KeyRound,
 		CreateFolder,
 		CreateFile,
 		ChevronDown,
@@ -81,12 +88,14 @@ export default defineComponent({
 		this.$bus.on("newFolder", this.newFolder);
 		this.$bus.on("newFile", this.newFile);
 		this.$bus.on("info", this.showInfo);
+		this.$bus.on("tokens", this.showTokens);
 	},
 	beforeUnmount() {
 		document.removeEventListener("pointerdown", this.dismiss);
 		this.$bus.off("newFolder", this.newFolder);
 		this.$bus.off("newFile", this.newFile);
 		this.$bus.off("info", this.showInfo);
+		this.$bus.off("tokens", this.showTokens);
 	},
 	methods: {
 		async checkUpdates() {
@@ -115,6 +124,9 @@ export default defineComponent({
 		},
 		newFile() {
 			this.$refs.createFile.open();
+		},
+		showTokens() {
+			this.tokensOpen = true;
 		},
 		showInfo() {
 			this.infoPopup = true;

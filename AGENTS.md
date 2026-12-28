@@ -225,6 +225,9 @@ Middleware chain: CORS → ReadOnly → Authentication → API Routes
 - Middleware blocks write operations (POST, PUT, DELETE)
 - Can be disabled via config for full access
 
+### API v2
+- `src/modules/api` has the public API, with tokens. `/api` without a version belongs to the dashboard. Both call the same functions, so permission rules are only written once.
+
 ### 6. Apps
 - The content of an app is always normal files in the bucket. D1 only stores indexes, shares, preferences and lists.
 - Thumbnails are created in the browser and stored in `.r2-explorer/thumbnails/`.
