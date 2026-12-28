@@ -24,6 +24,10 @@ export class CompleteUpload extends OpenAPIRoute {
 								})
 								.array(),
 							key: z.string().describe("base64 encoded file key"),
+							createOnly: z
+								.boolean()
+								.optional()
+								.describe("Answer 409 instead of replacing a file"),
 						}),
 					},
 				},
@@ -50,6 +54,9 @@ export class CompleteUpload extends OpenAPIRoute {
 		const uploadId = data.body.uploadId;
 		const key = decodeURIComponent(escape(atob(data.body.key)));
 		requireKey(c, data.params.bucket, key);
+		// Can't be atomic, R2 has no conditional multipart uploads
+		if (data.body.createOnly && (await bucket.head(key)))
+			return c.text("Destination already exists", 409);
 		const parts = data.body.parts as R2UploadedPart[];
 
 		const multipartUpload = await bucket.resumeMultipartUpload(key, uploadId);

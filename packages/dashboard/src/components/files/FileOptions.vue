@@ -88,7 +88,6 @@ export default defineComponent({
 		renameModal: false,
 		updateMetadataModal: false,
 		deleteFolderInnerFilesCount: null,
-		newFolderName: "",
 		renameInput: "",
 		updateCustomMetadata: [],
 		updateHttpMetadata: [],
@@ -119,6 +118,7 @@ export default defineComponent({
 			}
 		},
 		renameObject: async function (row) {
+			this.reset();
 			this.renameModal = true;
 			this.bucket = this.selectedBucket;
 			this.row = row;
@@ -295,6 +295,7 @@ export default defineComponent({
 				return;
 			}
 
+			const request = this.request;
 			this.loading = true;
 			const renamed = await this.transferFile(
 				apiHandler.renameObject,
@@ -308,7 +309,8 @@ export default defineComponent({
 			);
 
 			this.$bus.emit("fetchFiles");
-			this.reset();
+			// Closed or opened for something else in the meantime
+			if (request === this.request) this.reset();
 			if (!renamed) return;
 			this.q.notify({
 				group: false,
@@ -319,21 +321,27 @@ export default defineComponent({
 			});
 		},
 		updateConfirm: async function () {
+			const request = this.request;
+			const entries = (list) =>
+				Object.fromEntries(list.map(({ key, value }) => [key, value]));
 			this.loading = true;
-			await apiHandler.updateMetadata(
-				this.bucket,
-				this.row.key,
-				this.updateCustomMetadata.reduce(
-					(a, v) => ({ ...a, [v.key]: v.value }),
-					{},
-				),
-				this.updateHttpMetadata.reduce(
-					(a, v) => ({ ...a, [v.key]: v.value }),
-					{},
-				),
-			);
+			try {
+				await apiHandler.updateMetadata(
+					this.bucket,
+					this.row.key,
+					entries(this.updateCustomMetadata),
+					entries(this.updateHttpMetadata),
+				);
+			} catch (error) {
+				if (request === this.request) this.loading = false;
+				this.q.notify({
+					type: "negative",
+					message: `Could not save the metadata: ${error.message}`,
+				});
+				return;
+			}
 			this.$bus.emit("fetchFiles");
-			this.reset();
+			if (request === this.request) this.reset();
 			this.q.notify({
 				group: false,
 				icon: "done", // we add an icon
@@ -398,17 +406,6 @@ export default defineComponent({
 			this.bucket = null;
 			this.deleteFolderInnerFilesCount = null;
 			this.deleteFolderContents = [];
-		},
-		onSubmit: async function () {
-			await apiHandler.createFolder(
-				`${this.selectedFolder + this.newFolderName}/`,
-				this.selectedBucket,
-			);
-			this.$bus.emit("fetchFiles");
-			this.modal = false;
-		},
-		open: function () {
-			this.modal = true;
 		},
 	},
 	watch: {

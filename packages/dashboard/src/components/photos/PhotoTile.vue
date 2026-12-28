@@ -36,14 +36,14 @@ async function load() {
 	const { signal } = controller;
 	const { bucket, photo } = props;
 	try {
-		if (photo.thumb === 1 || photo.thumb === 2) {
-			const preview = photo.thumb === 1;
+		if (photo.thumb && photo.thumb !== 3) {
+			const preview = photo.thumb !== 2;
 			const blob = await loadThumbnail(bucket, photo, signal).catch(() => null);
 			if (signal.aborted) return;
 			if (blob) show(blob, preview);
 			if (blob && !preview) return;
 		}
-		if (photo.thumb !== 3) {
+		if (photo.thumb < 3) {
 			const blob = await addThumbnail(bucket, photo, !!props.writable, signal);
 			if (!signal.aborted && blob) show(blob, false);
 		}

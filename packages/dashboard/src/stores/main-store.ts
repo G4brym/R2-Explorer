@@ -121,10 +121,20 @@ export const useMainStore = defineStore("main", {
 
 				if (handleError) {
 					const respText = error.response?.data ?? "Server unavailable";
-					if (respText === "Authentication error: Basic Auth required") {
+					// A saved user that no longer has access can sign in as someone else
+					const denied =
+						error.response?.status === 403 &&
+						!!api.defaults.headers.common.Authorization;
+					if (denied) q.notify({ type: "negative", message: respText });
+					if (
+						denied ||
+						respText === "Authentication error: Basic Auth required"
+					) {
+						// The router doesn't know the page yet when the app is starting
+						const { pathname = "/", search = "", hash = "" } = window.location;
 						await router.push({
 							name: "login",
-							query: { next: router.currentRoute.value.fullPath },
+							query: { next: pathname + search + hash },
 						});
 						return;
 					}

@@ -21,7 +21,7 @@ Removing a folder from the library never deletes its files.
 Open **Library** and select **Scan**. Only the first 128 KB of each photo are read, to find the date and the small preview
 that most cameras include.
 
-With the [cron trigger](./migrating-to-2.0.md#_1-add-the-database), new photos uploaded by other tools are found
+With the [cron trigger](./migrating-to-2.0.md#_2-add-the-database), new photos uploaded by other tools are found
 automatically.
 
 ## Thumbnails
@@ -50,4 +50,6 @@ A copy of each album is saved in `.r2-explorer/albums/`.
 
 - HEIC photos only get a thumbnail when they are opened in Safari. Other browsers show it afterwards.
 - Images over 80 MB and videos over 100 MB don't get a thumbnail.
+- Files are downloaded before they open. Above 200 MB you are asked first.
+- Dates are the local time of the camera, without its time zone.
 - Videos aren't converted. They play when your browser supports the format.

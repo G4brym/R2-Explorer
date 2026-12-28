@@ -21,6 +21,7 @@ const PERSISTED_FIELDS = [
 	"uploadId",
 	"parts",
 	"completion",
+	"createOnly",
 ];
 
 /**
@@ -29,7 +30,7 @@ const PERSISTED_FIELDS = [
  * Item status: queued | uploading | completing | paused | error | needs-file |
  * cancelling. Finished uploads are removed from the list.
  */
-export const uploads = reactive({ items: [] });
+export const uploads = reactive({ items: /** @type {any[]} */ ([]) });
 
 // Pending uploads are only shown to the user that started them
 let currentUser = null;
@@ -284,12 +285,13 @@ async function complete(item) {
 				key: encode(item.key),
 				uploadId: item.uploadId,
 				parts: [...item.parts].sort((a, b) => a.partNumber - b.partNumber),
+				...(item.createOnly ? { createOnly: true } : {}),
 			}),
 		);
 	} catch (e) {
 		// If the response of a successful complete was lost, retrying is rejected
 		// even though the object is already there
-		if (e.response?.status === 400) {
+		if ([400, 409].includes(e.response?.status)) {
 			const target = await statTarget(item);
 			if (
 				target?.size === item.size &&
@@ -378,17 +380,30 @@ async function transferMultipart(item, signal) {
 	forget(item);
 }
 
-function transferSingle(item, signal) {
-	return withRetry(() => {
+async function transferSingle(item, signal) {
+	let attempts = 0;
+	const send = () => {
+		attempts++;
 		setLoaded(item, 0);
 		return postBlob(
 			`/buckets/${item.bucket}/upload`,
 			item.file,
-			{ key: encode(item.key), httpMetadata: httpMetadata(item.file) },
+			{
+				key: encode(item.key),
+				httpMetadata: httpMetadata(item.file),
+				...(item.createOnly ? { createOnly: true } : {}),
+			},
 			signal,
 			(loaded) => !signal.aborted && setLoaded(item, loaded),
 		);
-	}, signal);
+	};
+	try {
+		await withRetry(send, signal);
+	} catch (e) {
+		// The first attempt may have worked, with its response lost
+		if (e.response?.status !== 409 || attempts < 2) throw e;
+		if ((await statTarget(item))?.size !== item.size) throw e;
+	}
 }
 
 /** Returns true when the upload finished. */
@@ -446,9 +461,9 @@ async function pump() {
 
 // ---------- Actions
 
-/** files: [{ file, key }] */
+/** files: [{ file, key, createOnly }]. With `createOnly` nothing is replaced. */
 export async function enqueue(files, bucket) {
-	for (const { file, key } of files) {
+	for (const { file, key, createOnly } of files) {
 		// Selecting the same file again continues the existing upload
 		let existing = null;
 		for (const item of uploads.items) {
@@ -479,6 +494,7 @@ export async function enqueue(files, bucket) {
 			name: file.name,
 			size: file.size,
 			lastModified: file.lastModified,
+			createOnly,
 			partSize: Math.min(
 				95 * 1024 * 1024,
 				Math.max(PART_SIZE, Math.ceil(file.size / 10000)),

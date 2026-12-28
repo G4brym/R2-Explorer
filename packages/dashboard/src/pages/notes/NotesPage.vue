@@ -132,11 +132,13 @@ watch([query, tag], () => {
 
 let saveTimer: number;
 let saving: Promise<boolean> | null = null;
+let renaming: Promise<void> | null = null;
 /** Saves until there is nothing new. Returns false when it wasn't possible. */
 async function save(): Promise<boolean> {
 	window.clearTimeout(saveTimer);
-	if (saving) {
-		await saving;
+	// While it's renamed the note has no stable name to save to
+	if (saving || renaming) {
+		await (saving ?? renaming);
 		return save();
 	}
 	const note = opened.value;
@@ -176,11 +178,17 @@ watch(text, () => {
 async function keepBoth() {
 	const note = opened.value;
 	if (!note) return;
-	const key = await create(`${titleOf(note.key)} (my version)`, text.value);
-	if (!key) return;
-	note.saved = text.value;
+	const { bucket: name } = note;
+	const content = text.value;
+	const copy = await create(`${titleOf(note.key)} (my version)`, content);
+	if (!copy || opened.value !== note) return;
+	// Continue in the copy, including what was written in the meantime
+	opened.value = { bucket: name, ...copy, saved: content };
+	title.value = titleOf(copy.key);
 	status.value = "";
-	await go(key);
+	await go(copy.key);
+	save();
+	loadNotes();
 }
 async function discard() {
 	if (!opened.value) return;
@@ -200,6 +208,19 @@ const go = (key: string) =>
 				}
 			: { name: "notes-home", params: { bucket: bucket.value } },
 	);
+/** The address of the note on screen, after a rename or a failed change. */
+function showOpened() {
+	const note = opened.value;
+	if (note && !leaving && !closed && noteKey.value !== note.key)
+		router.replace({
+			name: "notes-file",
+			params: { bucket: note.bucket, note: encode(note.key) },
+		});
+}
+const notSaved = () =>
+	feedback.notify({ type: "negative", message: "This note isn't saved yet" });
+let leaving = false;
+let closed = false;
 let opening = 0;
 async function openNote() {
 	const request = ++opening;
@@ -215,6 +236,17 @@ async function openNote() {
 	try {
 		const { data } = await api.get(`${base(name)}/file`, { params: { key } });
 		if (request !== opening) return;
+		// The previous note can be edited until this one arrives
+		const previous = opened.value;
+		if (previous && dirty.value) {
+			const saved = await save();
+			if (request !== opening) return;
+			if (!saved) {
+				notSaved();
+				showOpened();
+				return;
+			}
+		}
 		opened.value = { bucket: name, key, etag: data.etag, saved: data.content };
 		text.value = data.content;
 		title.value = titleOf(key);
@@ -227,30 +259,31 @@ async function openNote() {
 	}
 }
 async function create(name: string, content = "") {
+	const url = `${base()}/file`;
 	const clean = name.replaceAll("/", "-").trim() || "Untitled";
 	for (let i = 0; i < 100; i++) {
 		const key = `${folder.value}${clean}${i ? ` ${i + 1}` : ""}.md`;
 		try {
-			await api.put(`${base()}/file`, { key, content });
-			return key;
+			const { data } = await api.put(url, { key, content });
+			return { key, etag: String(data.etag) };
 		} catch (error) {
 			if (statusOf(error) === 409) continue;
 			feedback.notify({
 				type: "negative",
 				message: "Unable to create the note",
 			});
-			return "";
+			return null;
 		}
 	}
-	return "";
+	return null;
 }
 async function newNote() {
-	const key = await create("Untitled");
-	if (!key) return;
+	const created = await create("Untitled");
+	if (!created) return;
 	query.value = "";
 	tag.value = "";
 	preview.value = false;
-	await go(key);
+	await go(created.key);
 	await loadNotes();
 	await nextTick();
 	titleInput.value?.select();
@@ -264,34 +297,35 @@ async function rename() {
 		if (note) title.value = titleOf(note.key);
 		return;
 	}
-	if (!(await save())) return;
-	const target = `${note.key.slice(0, note.key.lastIndexOf("/") + 1)}${name}.md`;
-	try {
-		const { data } = await apiHandler.renameObject(
-			note.bucket,
-			note.key,
-			target,
-		);
-		// Keep the text being written, it's the same note
-		note.key = target;
-		note.etag = data.etag;
-		title.value = name;
-		if (opened.value === note)
-			await router.replace({
-				name: "notes-file",
-				params: { bucket: note.bucket, note: encode(target) },
+	if (!(await save()) || opened.value !== note || renaming) return;
+	const from = note.key;
+	const target = `${from.slice(0, from.lastIndexOf("/") + 1)}${name}.md`;
+	renaming = (async () => {
+		try {
+			const { data } = await apiHandler.renameObject(note.bucket, from, target);
+			// Keep the text being written, it's the same note
+			note.key = target;
+			note.etag = data.etag;
+		} catch (error) {
+			feedback.notify({
+				type: "negative",
+				message:
+					statusOf(error) === 409
+						? "There is already a note with this name"
+						: "Unable to rename the note",
 			});
-		loadNotes();
-	} catch (error) {
+		} finally {
+			renaming = null;
+		}
+	})();
+	await renaming;
+	// Another note can be open by now
+	if (opened.value === note) {
 		title.value = titleOf(note.key);
-		feedback.notify({
-			type: "negative",
-			message:
-				statusOf(error) === 409
-					? "There is already a note with this name"
-					: "Unable to rename the note",
-		});
+		if (noteKey.value === from) showOpened();
+		if (dirty.value) save();
 	}
+	if (note.key === target) loadNotes();
 }
 function remove() {
 	const note = opened.value;
@@ -306,6 +340,7 @@ function remove() {
 		.onOk(async () => {
 			window.clearTimeout(saveTimer);
 			await saving;
+			await renaming;
 			try {
 				await apiHandler.deleteObject(note.key, note.bucket);
 				note.saved = text.value;
@@ -394,11 +429,13 @@ const stopGuard = router.beforeEach(async (to) => {
 		to.params.bucket === opened.value.bucket
 	)
 		return true;
-	if (await save()) return true;
-	feedback.notify({
-		type: "negative",
-		message: "This note isn't saved yet",
-	});
+	leaving = true;
+	const saved = await save();
+	leaving = false;
+	if (saved) return true;
+	notSaved();
+	// It can have a new name
+	setTimeout(showOpened);
 	return false;
 });
 watch(noteKey, () => {
@@ -421,6 +458,9 @@ onMounted(() => {
 	openNote();
 });
 onBeforeUnmount(() => {
+	closed = true;
+	// Written while the next page was loading
+	save();
 	bus?.off("newNote", newNote);
 	stopGuard();
 	window.clearTimeout(saveTimer);

@@ -163,7 +163,12 @@ async function saveNote(c: AppContext) {
 			etag ? "This note was changed elsewhere" : "This name is already in use",
 			409,
 		);
-	await saveIndex(c.env.DB, name, saved, content).run();
+	try {
+		await saveIndex(c.env.DB, name, saved, content).run();
+	} catch (error) {
+		// The note is saved, the next listing updates the index
+		console.error("[r2-explorer] Note index not updated", error);
+	}
 	return c.json({ key, etag: saved.etag, updated: saved.uploaded.getTime() });
 }
 

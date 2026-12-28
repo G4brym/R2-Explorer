@@ -163,7 +163,7 @@ export async function trash(c: AppContext) {
 		await photosDeleted(c.env.DB, bucket, name, [trashPrefix + id]);
 	} else {
 		await transfer(bucket, trashPrefix + id, original.key, true);
-		await photoMoved(c.env.DB, name, trashPrefix + id, original.key);
+		await photoMoved(c.env.DB, bucket, name, trashPrefix + id, original.key);
 	}
 	if (original.name) await bucket.delete(original.name);
 	return c.json({ success: true });

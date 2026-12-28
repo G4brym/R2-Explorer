@@ -35,6 +35,7 @@ const NONE = 0;
 const PREVIEW = 1; // The small one that cameras embed in the file
 const READY = 2;
 const FAILED = 3;
+const ONLY_PREVIEW = 4; // Failed, but the file had an embedded one
 
 const images = /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i;
 const videos = /\.(mp4|m4v|mov|webm)$/i;
@@ -73,25 +74,32 @@ async function photoFolders(
 /** Files moved in the app keep their albums, also when sent to the trash. */
 export async function photoMoved(
 	db: D1Database,
+	bucket: R2Bucket,
 	name: string,
 	from: string,
 	to: string,
 ) {
 	try {
-		const row = await db
-			.prepare("SELECT id FROM photos WHERE bucket=? AND key=?")
-			.bind(name, from)
-			.first();
-		if (!row) return;
-		await db.batch([
-			// The replaced file, when there was one
-			db
-				.prepare("DELETE FROM photos WHERE bucket=? AND key=?")
-				.bind(name, to),
-			db
-				.prepare("UPDATE photos SET key=? WHERE bucket=? AND key=?")
-				.bind(to, name, from),
-		]);
+		const { results } = await db
+			.prepare("SELECT id,key FROM photos WHERE bucket=? AND key IN (?,?)")
+			.bind(name, from, to)
+			.all<{ id: string; key: string }>();
+		const moved = results.find((row) => row.key === from);
+		// The replaced file, when there was one. A scan adds it again if needed
+		const replaced = results.filter((row) => row.key === to);
+		await removePhotos(
+			db,
+			bucket,
+			replaced.map((row) => row.id),
+		);
+		if (moved)
+			await db
+				.prepare(
+					// A scan that already passed by the new place didn't see it
+					"UPDATE photos SET key=?,cycle=max(cycle,?) WHERE id=?",
+				)
+				.bind(to, String(Date.now()), moved.id)
+				.run();
 	} catch (error) {
 		// The file was moved, a scan fixes the index
 		console.error("[r2-explorer] Photo index not updated", error);
@@ -204,6 +212,42 @@ async function indexPhotos(
 	return fresh.length;
 }
 
+/** Ids of the entries whose file doesn't exist. */
+async function gone(bucket: R2Bucket, rows: { id: string; key: string }[]) {
+	const ids: string[] = [];
+	for (let i = 0; i < rows.length; i += 5) {
+		const found = await Promise.all(
+			rows.slice(i, i + 5).map(({ key }) => bucket.head(key)),
+		);
+		for (const [index, object] of found.entries())
+			if (!object) ids.push(rows[i + index].id);
+	}
+	return ids;
+}
+
+/**
+ * Entries outside of the library are hidden, but kept for a while: moving a file
+ * away and back, or restoring it from the trash, keeps its albums.
+ */
+async function forgetOutside(
+	db: D1Database,
+	bucket: R2Bucket,
+	name: string,
+	folders: string[],
+) {
+	const { results } = await db
+		.prepare(
+			"SELECT id,key FROM photos p WHERE bucket=? AND cycle<? AND NOT EXISTS(SELECT 1 FROM json_each(?) WHERE substr(p.key,1,length(value))=value) ORDER BY cycle LIMIT 200",
+		)
+		.bind(name, String(Date.now() - 30 * 864e5), JSON.stringify(folders))
+		.all<{ id: string; key: string }>();
+	const inTrash = results.filter((row) => row.key.startsWith(".r2-explorer/"));
+	await removePhotos(db, bucket, [
+		...results.filter((row) => !inTrash.includes(row)).map((row) => row.id),
+		...(await gone(bucket, inTrash)),
+	]);
+}
+
 async function scanPage(
 	db: D1Database,
 	bucket: R2Bucket,
@@ -219,18 +263,16 @@ async function scanPage(
 		: 0;
 	if (page.truncated)
 		return { cursor: page.cursor, found: found.length, added };
-	// Not seen in this scan, so the file is gone
+	// Not seen in this scan. Files can move while it runs, so check each one. The
+	// ones above the limit are left for the next scan
 	const { results } = await db
 		.prepare(
-			"SELECT id FROM photos WHERE bucket=? AND substr(key,1,length(?))=? AND cycle<?",
+			"SELECT id,key FROM photos WHERE bucket=? AND substr(key,1,length(?))=? AND cycle<? LIMIT 500",
 		)
 		.bind(name, folder, folder, cycle)
-		.all<{ id: string }>();
-	await removePhotos(
-		db,
-		bucket,
-		results.map((r) => r.id),
-	);
+		.all<{ id: string; key: string }>();
+	await removePhotos(db, bucket, await gone(bucket, results));
+	await backupAlbums(db, bucket, name);
 	return { cursor: null, found: found.length, added };
 }
 
@@ -267,6 +309,7 @@ export async function scanPhotos(
 			state = next ? { folder: next, cycle: String(Date.now()) } : null;
 		}
 	}
+	if (!state) await forgetOutside(db, bucket, name, all);
 	await db
 		.prepare("INSERT OR REPLACE INTO explorer_meta VALUES(?,?)")
 		.bind(flag, state ? JSON.stringify(state) : null)
@@ -285,23 +328,27 @@ async function body<T extends object>(c: AppContext): Promise<Partial<T>> {
 	return data;
 }
 
-/** SQL limiting `p` to the photos this person can see. */
-function visible(c: AppContext) {
+/** SQL limiting `p` to the photos of the library this person can see. */
+async function visible(c: AppContext) {
 	const name = bucketName(c);
-	const values: string[] = [name];
-	let sql = "p.bucket=? AND substr(p.key,1,13)<>'.r2-explorer/'";
+	const { all } = await photoFolders(c.env.DB, name, c.get("config"));
+	// Lists go in a single parameter, D1 only accepts 100 per query
+	const inside =
+		"EXISTS(SELECT 1 FROM json_each(?) WHERE substr(p.key,1,length(value))=value)";
+	const values: string[] = [name, JSON.stringify(all)];
+	let sql = `p.bucket=? AND ${inside} AND substr(p.key,1,13)<>'.r2-explorer/'`;
 	if (!admin(c, name)) {
 		const prefixes = grants(c, name).map((g) => g.prefix ?? "");
 		if (!prefixes.length)
 			throw new HTTPException(403, { message: "Permission denied" });
-		sql += ` AND (${prefixes.map(() => "substr(p.key,1,length(?))=?").join(" OR ")})`;
-		for (const prefix of prefixes) values.push(prefix, prefix);
+		sql += ` AND ${inside}`;
+		values.push(JSON.stringify(prefixes));
 	}
 	return { sql, values };
 }
 
 async function findPhoto(c: AppContext, write: boolean) {
-	const { sql, values } = visible(c);
+	const { sql, values } = await visible(c);
 	const photo = await c.env.DB.prepare(
 		`SELECT p.* FROM photos p WHERE ${sql} AND p.id=?`,
 	)
@@ -313,7 +360,7 @@ async function findPhoto(c: AppContext, write: boolean) {
 }
 
 async function listPhotos(c: AppContext) {
-	const { sql, values } = visible(c);
+	const { sql, values } = await visible(c);
 	const { cursor = "", album, favorites, missing } = c.req.query();
 	const [taken, id] = cursor.split(":");
 	const conditions = [sql];
@@ -345,7 +392,7 @@ async function listPhotos(c: AppContext) {
 
 async function library(c: AppContext) {
 	const name = bucketName(c);
-	const { sql, values } = visible(c);
+	const { sql, values } = await visible(c);
 	const [{ fixed, all }, counts] = await Promise.all([
 		photoFolders(c.env.DB, name, c.get("config")),
 		c.env.DB.prepare(
@@ -470,8 +517,13 @@ async function putThumbnail(c: AppContext) {
 			.run();
 	if (c.req.query("failed")) {
 		// A preview is better than nothing
-		if (photo.thumb !== READY) await update(FAILED);
-		return c.json({ thumb: FAILED });
+		const thumb = [PREVIEW, ONLY_PREVIEW].includes(photo.thumb)
+			? ONLY_PREVIEW
+			: photo.thumb === READY
+				? READY
+				: FAILED;
+		await update(thumb);
+		return c.json({ thumb });
 	}
 	if (Number(c.req.header("content-length") ?? 0) > 512 * 1024)
 		return c.text("Thumbnail is too large", 413);
@@ -503,10 +555,10 @@ async function setFavorite(c: AppContext) {
 }
 
 async function listAlbums(c: AppContext) {
-	const { sql, values } = visible(c);
+	const { sql, values } = await visible(c);
 	const name = bucketName(c);
 	const { results } = await c.env.DB.prepare(
-		`SELECT a.id,a.name,a.created_by,count(p.id) AS count,(SELECT p.id||':'||p.etag||':'||p.thumb||':'||p.orientation FROM album_photos x JOIN photos p ON p.id=x.photo WHERE x.album=a.id AND ${sql} ORDER BY p.thumb IN (${PREVIEW},${READY}) DESC,p.taken DESC LIMIT 1) AS cover FROM albums a LEFT JOIN album_photos ap ON ap.album=a.id LEFT JOIN photos p ON p.id=ap.photo AND ${sql} WHERE a.bucket=? GROUP BY a.id ORDER BY a.name COLLATE NOCASE`,
+		`SELECT a.id,a.name,a.created_by,count(p.id) AS count,(SELECT p.id||':'||p.etag||':'||p.thumb||':'||p.orientation FROM album_photos x JOIN photos p ON p.id=x.photo WHERE x.album=a.id AND ${sql} ORDER BY p.thumb IN (${PREVIEW},${READY},${ONLY_PREVIEW}) DESC,p.taken DESC LIMIT 1) AS cover FROM albums a LEFT JOIN album_photos ap ON ap.album=a.id LEFT JOIN photos p ON p.id=ap.photo AND ${sql} WHERE a.bucket=? GROUP BY a.id ORDER BY a.name COLLATE NOCASE`,
 	)
 		.bind(...values, ...values, name)
 		.all<{ id: string; created_by: string; count: number }>();
@@ -519,24 +571,34 @@ async function listAlbums(c: AppContext) {
 }
 
 /** Albums only exist in D1, keep a copy next to the photos. */
-async function backupAlbum(c: AppContext, id: string) {
-	const db = c.env.DB;
-	const album = await db
-		.prepare("SELECT * FROM albums WHERE id=?")
-		.bind(id)
-		.first<{ name: string; bucket: string }>();
-	if (!album) return;
+async function backupAlbum(
+	db: D1Database,
+	bucket: R2Bucket,
+	album: { id: string; name: string },
+) {
 	const { results } = await db
 		.prepare(
 			"SELECT p.key FROM album_photos JOIN photos p ON p.id=photo WHERE album=? ORDER BY p.key",
 		)
-		.bind(id)
+		.bind(album.id)
 		.all<{ key: string }>();
-	await c.env[album.bucket].put(
-		`.r2-explorer/albums/${id}.json`,
-		JSON.stringify({ name: album.name, photos: results.map((r) => r.key) }),
-		{ httpMetadata: { contentType: "application/json" } },
-	);
+	const key = `.r2-explorer/albums/${album.id}.json`;
+	const content = JSON.stringify({
+		name: album.name,
+		photos: results.map((r) => r.key),
+	});
+	await bucket.put(key, content, {
+		httpMetadata: { contentType: "application/json" },
+	});
+}
+
+/** After a scan, the paths may have changed. */
+async function backupAlbums(db: D1Database, bucket: R2Bucket, name: string) {
+	const { results } = await db
+		.prepare("SELECT id,name FROM albums WHERE bucket=? LIMIT 100")
+		.bind(name)
+		.all<{ id: string; name: string }>();
+	for (const album of results) await backupAlbum(db, bucket, album);
 }
 
 const albumName = (value: unknown) => {
@@ -567,7 +629,7 @@ async function createAlbum(c: AppContext) {
 	await c.env.DB.prepare("INSERT INTO albums VALUES(?,?,?,?,?)")
 		.bind(id, bucketName(c), name, user(c), Date.now())
 		.run();
-	await backupAlbum(c, id);
+	await backupAlbum(c.env.DB, c.env[bucketName(c)], { id, name });
 	return c.json({ id, name });
 }
 
@@ -576,7 +638,7 @@ async function updateAlbum(c: AppContext) {
 	const input = await body<{ name: string; add: string[]; remove: string[] }>(
 		c,
 	);
-	const { sql, values } = visible(c);
+	const { sql, values } = await visible(c);
 	const db = c.env.DB;
 	const statements: D1PreparedStatement[] = [];
 	if (input.name !== undefined)
@@ -602,7 +664,11 @@ async function updateAlbum(c: AppContext) {
 				.bind(id, JSON.stringify(input.remove)),
 		);
 	if (statements.length) await db.batch(statements);
-	await backupAlbum(c, id);
+	const album = await db
+		.prepare("SELECT id,name FROM albums WHERE id=?")
+		.bind(id)
+		.first<{ id: string; name: string }>();
+	if (album) await backupAlbum(db, c.env[bucketName(c)], album);
 	return c.json({ success: true });
 }
 

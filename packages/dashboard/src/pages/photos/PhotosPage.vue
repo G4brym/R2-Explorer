@@ -186,21 +186,39 @@ async function refresh() {
 	}
 }
 
+/** Puts a new photo in its place, without losing the ones already loaded. */
+function addPhoto(photo: Photo) {
+	if (view.value !== "timeline" || loading.value) return;
+	const list = photos.value.filter((p) => p.id !== photo.id);
+	const at = list.findIndex(
+		(p) =>
+			p.taken < photo.taken || (p.taken === photo.taken && p.id < photo.id),
+	);
+	// Older than the loaded ones, it appears when scrolling
+	if (at < 0 && cursor.value) return;
+	list.splice(at < 0 ? list.length : at, 0, photo);
+	photos.value = list;
+}
 let stopWatching = () => {};
 let refreshTimer: number;
 watch(
 	() => `${bucket.value}:${folders.value.join("\n")}`,
 	() => {
 		stopWatching();
-		stopWatching = watchUploads(bucket.value, folders.value, (target) => {
-			if (target !== bucket.value) return;
-			// Uploads finish one by one, don't reload for each
-			window.clearTimeout(refreshTimer);
-			refreshTimer = window.setTimeout(() => {
-				loadLibrary().catch(() => {});
-				if (view.value === "timeline") loadPhotos().catch(() => {});
-			}, 400);
-		});
+		stopWatching = watchUploads(
+			bucket.value,
+			folders.value,
+			(target, photo) => {
+				if (target !== bucket.value) return;
+				addPhoto(photo);
+				// Uploads finish one by one, don't reload for each
+				window.clearTimeout(refreshTimer);
+				refreshTimer = window.setTimeout(
+					() => loadLibrary().catch(() => {}),
+					400,
+				);
+			},
+		);
 	},
 );
 
@@ -312,7 +330,13 @@ async function createAll() {
 
 // ---------- Upload
 
-async function upload(files: File[]) {
+const checking = ref<{ done: number; total: number } | null>(null);
+let planning: Promise<unknown> = Promise.resolve();
+/** One at a time, each batch has to know the names used by the previous one. */
+function upload(files: File[]) {
+	planning = planning.then(() => startUpload(files));
+}
+async function startUpload(files: File[]) {
 	const folder = uploadFolder.value;
 	if (!folder) return;
 	const valid = files.filter((file) => isPhotoName(file.name));
@@ -324,7 +348,15 @@ async function upload(files: File[]) {
 	if (!valid.length) return;
 	const target = bucket.value;
 	try {
-		const { uploads, skipped } = await planUploads(target, folder, valid);
+		checking.value = { done: 0, total: valid.length };
+		const { uploads, skipped } = await planUploads(
+			target,
+			folder,
+			valid,
+			(done) => {
+				if (checking.value) checking.value.done = done;
+			},
+		);
 		if (skipped)
 			feedback.notify({
 				message: `${skipped} ${skipped === 1 ? "photo is" : "photos are"} already in the library`,
@@ -332,6 +364,8 @@ async function upload(files: File[]) {
 		await enqueue(uploads, target);
 	} catch (error) {
 		problem(error, "Unable to upload the photos");
+	} finally {
+		checking.value = null;
 	}
 }
 function pick(event: Event) {
@@ -543,6 +577,7 @@ watch(() => [bucket.value, view.value, albumId.value].join("\n"), refresh);
     </nav>
 
     <p v-if="scanning" class="banner" role="status"><span class="spinner"/>Looking for photos in {{scanning.folder}} · {{scanning.found}} found</p>
+    <p v-if="checking && checking.total>8" class="banner" role="status"><span class="spinner"/>Preparing the upload · {{checking.done}} of {{checking.total}}</p>
     <div v-if="creating" class="banner" role="status"><span class="spinner"/><span class="grow">Creating thumbnails · {{Math.min(creating.done,creating.total)}} of {{creating.total}}<progress :value="creating.done" :max="creating.total||1"/></span><Button variant="outline" @click="stopCreating=true">Pause</Button></div>
     <div v-else-if="view==='timeline' && !scanning && library && library.missing>=20 && canWriteSome" class="banner"><span class="grow">{{library.missing}} photos don't have a thumbnail yet. They are created as you scroll, or all at once by downloading {{bytesToSize(library.missingSize)}}.</span><Button variant="outline" @click="createAll">Create all</Button></div>
 

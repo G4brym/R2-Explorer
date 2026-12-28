@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
@@ -25,6 +26,10 @@ export class PutObject extends OpenAPIRoute {
 			}),
 			query: z.object({
 				key: z.string().describe("base64 encoded file key"),
+				createOnly: z
+					.enum(["true", "false"])
+					.optional()
+					.describe("Answer 409 instead of replacing a file"),
 				customMetadata: z
 					.string()
 					.nullable()
@@ -79,14 +84,17 @@ export class PutObject extends OpenAPIRoute {
 			}
 		}
 
-		// Dates are strings in JSON
-		if (typeof httpMetadata?.cacheExpiry === "string")
-			httpMetadata.cacheExpiry = new Date(httpMetadata.cacheExpiry);
-
 		requireKey(c, bucketName, key);
-		return await bucket.put(key, c.req.raw.body, {
+		const saved = await bucket.put(key, c.req.raw.body, {
 			customMetadata: customMetadata,
-			httpMetadata: httpMetadata,
+			httpMetadata: parseMetadata(httpMetadata),
+			onlyIf:
+				data.query.createOnly === "true"
+					? new Headers({ "If-None-Match": "*" })
+					: undefined,
 		});
+		if (!saved)
+			throw new HTTPException(409, { message: "Destination already exists" });
+		return saved;
 	}
 }

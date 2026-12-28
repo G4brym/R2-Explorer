@@ -114,16 +114,19 @@ function createApp(config: R2ExplorerConfig) {
 				return next();
 			return verify(c, async () => {
 				const payload = c.get("accessPayload");
+				// Service tokens have a name instead of an email
+				const identity =
+					payload.email || (payload as { common_name?: string }).common_name;
 				if (
 					!Array.isArray(payload.aud) ||
 					!payload.aud.includes(access.audience) ||
 					!Number.isFinite(payload.exp) ||
 					payload.nbf > Date.now() / 1000 ||
-					!payload.email
+					!identity
 				)
 					throw new HTTPException(401, { message: "Invalid Access identity" });
 				c.set("authentication_type", "cloudflare-access");
-				c.set("authentication_username", c.get("accessPayload").email);
+				c.set("authentication_username", String(identity));
 				await next();
 			});
 		});
@@ -278,6 +281,10 @@ export function R2Explorer(input: ConfigInput = {}) {
 			if (problem !== null) return;
 			const db = (env as AppEnv).DB;
 			await migrate(db);
+			await db
+				.prepare("DELETE FROM share_attempts WHERE reset_at<?")
+				.bind(Date.now())
+				.run();
 			for (const [name, bucket] of Object.entries(env as AppEnv)) {
 				if (!isBucket(bucket)) continue;
 				try {

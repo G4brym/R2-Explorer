@@ -1,6 +1,7 @@
 import { api } from "boot/axios";
 import { setUploadUser } from "components/utils/uploadManager";
 import { defineStore } from "pinia";
+import { encode } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import type { Router } from "vue-router";
@@ -17,7 +18,7 @@ export const useAuthStore = defineStore("auth", {
 			router: Router,
 			form: { username: string; password: string; remind: boolean },
 		) {
-			const token = btoa(`${form.username}:${form.password}`);
+			const token = encode(`${form.username}:${form.password}`);
 			clearSession();
 			api.defaults.headers.common.Authorization = `Basic ${token}`;
 			try {

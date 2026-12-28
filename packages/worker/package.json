@@ -69,7 +69,6 @@
 	"dependencies": {
 		"@hono/cloudflare-access": "^0.3.1",
 		"chanfana": "^2.8.3",
-		"postal-mime": "^2.7.6",
 		"zod": "^3.25.76"
 	}
 }

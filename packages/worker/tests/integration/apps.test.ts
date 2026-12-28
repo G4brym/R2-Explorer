@@ -1,5 +1,5 @@
 import { createExecutionContext, env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { R2Explorer } from "../../src";
 import { noteTags } from "../../src/modules/notes";
 import { dateFromName, readPhoto } from "../../src/modules/photos/metadata";
@@ -108,6 +108,31 @@ describe("Notes", () => {
 		expect(list.data.notes).toEqual([]);
 	});
 
+	it("counts as saved when only the index fails", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		await call("/notes");
+		const DB = {
+			prepare: (sql: string) => {
+				if (sql.startsWith("INSERT OR REPLACE INTO notes"))
+					throw new Error("D1 is down");
+				return env.DB.prepare(sql);
+			},
+			batch: (list: D1PreparedStatement[]) => env.DB.batch(list),
+		};
+		const response = await R2Explorer(open).fetch(
+			createTestRequest(`${api}/notes/file`, "PUT", {
+				key: "Notes/a.md",
+				content: "x",
+			}),
+			{ ...env, DB },
+			createExecutionContext(),
+		);
+		expect(response.status).toBe(200);
+		await response.text();
+		vi.restoreAllMocks();
+		expect((await call<List>("/notes")).data.notes).toHaveLength(1);
+	});
+
 	it("stays inside its folder and respects the settings", async () => {
 		await bucket.put("secret.md", "x");
 		expect((await call("/notes/file?key=secret.md")).status).toBe(404);
@@ -198,7 +223,7 @@ describe("Photo metadata", () => {
 		const info = readPhoto(jpeg());
 		expect(info).toMatchObject({ width: 4000, height: 3000, orientation: 6 });
 		expect(new Date(info.taken as number).toISOString()).toBe(
-			"2024-06-01T09:20:30.000Z",
+			"2024-06-01T10:20:30.000Z",
 		);
 		expect(info.preview).toHaveLength(800);
 	});
@@ -320,7 +345,7 @@ describe("Photos", () => {
 		const backup = await bucket.get(`.r2-explorer/albums/${album}.json`);
 		expect(await backup?.json()).toEqual({
 			name: "Summer",
-			photos: ["Photos/a.jpg"],
+			photos: ["Photos/b.jpg"],
 		});
 
 		await call("/delete", "POST", { key: btoa("Photos/b.jpg") });
@@ -380,6 +405,101 @@ describe("Photos", () => {
 			new Set([...first.photos, ...second.photos].map((p) => p.id)).size,
 		).toBe(205);
 		expect(second.cursor).toBeNull();
+	});
+
+	it("keeps albums of files moved or restored during a scan", async () => {
+		for (let i = 100; i < 250; i++) await bucket.put(`Photos/${i}.png`, "x");
+		type Page = { cursor: string | null; cycle: string };
+		const step = async (page?: Partial<Page>) =>
+			(
+				await call<Page>("/photos/scan", "POST", {
+					folder: "Photos/",
+					...page,
+				})
+			).data;
+		await step(await step());
+		const target = (await list()).find((p) => p.key === "Photos/240.png");
+		const album = (await call("/albums", "POST", { name: "A" })).data.id;
+		await call(`/albums/${album}`, "POST", { add: [target?.id] });
+		const first = await step();
+		// Lands before the cursor, this scan never sees it
+		await call("/move", "POST", {
+			oldKey: btoa("Photos/240.png"),
+			newKey: btoa("Photos/000.png"),
+		});
+		await step(first);
+		expect(await list(`?album=${album}`)).toMatchObject([
+			{ id: target?.id, key: "Photos/000.png" },
+		]);
+		const backup = await bucket.get(`.r2-explorer/albums/${album}.json`);
+		expect(await backup?.json()).toMatchObject({ photos: ["Photos/000.png"] });
+	});
+
+	it("hides photos moved out of the library and remembers them for a while", async () => {
+		await bucket.put("Photos/a.jpg", jpeg());
+		await scan();
+		const [{ id }] = await list();
+		const move = (from: string, to: string) =>
+			call("/move", "POST", { oldKey: btoa(from), newKey: btoa(to) });
+		await move("Photos/a.jpg", "Archive/a.jpg");
+		expect(await list()).toHaveLength(0);
+		expect((await call(`/photos/${id}/thumbnail`)).status).toBe(404);
+		await R2Explorer(open).scheduled({}, env);
+		await move("Archive/a.jpg", "Photos/a.jpg");
+		expect(await list()).toMatchObject([{ id }]);
+		await move("Photos/a.jpg", "Archive/a.jpg");
+		vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 864e5);
+		await R2Explorer(open).scheduled({}, env);
+		vi.restoreAllMocks();
+		expect(
+			(await bucket.list({ prefix: ".r2-explorer/thumbnails/" })).objects,
+		).toHaveLength(0);
+	});
+
+	it("removes everything about a replaced photo", async () => {
+		await bucket.put("Photos/a.jpg", jpeg());
+		await bucket.put("Photos/b.jpg", jpeg());
+		await scan();
+		await call("/move", "POST", {
+			oldKey: btoa("Photos/a.jpg"),
+			newKey: btoa("Photos/b.jpg"),
+			replace: true,
+		});
+		expect(await list()).toHaveLength(1);
+		expect(
+			(await bucket.list({ prefix: ".r2-explorer/thumbnails/" })).objects,
+		).toHaveLength(1);
+	});
+
+	it("keeps the embedded preview when a thumbnail can't be created", async () => {
+		await bucket.put("Photos/a.jpg", jpeg());
+		await scan();
+		const [photo] = await list();
+		await call(
+			`/photos/${photo.id}/thumbnail?failed=1&etag=${photo.etag}`,
+			"PUT",
+		);
+		expect((await list())[0].thumb).toBe(4);
+		expect(await list("?missing=1")).toHaveLength(0);
+	});
+
+	it("works with many folder permissions", async () => {
+		await bucket.put("Photos/70/a.jpg", jpeg());
+		await scan();
+		const many: ConfigInput = {
+			auth: { users: { username: "anna", password: "pw" } },
+			permissions: Array.from({ length: 120 }, (_, i) => ({
+				bucket: "MY_TEST_BUCKET_1",
+				user: "anna",
+				role: "reader" as const,
+				prefix: `Photos/${i}/`,
+			})),
+		};
+		expect(await list("", many, "anna")).toHaveLength(1);
+		for (const path of ["/albums", "/photos/library"])
+			expect((await call(path, "GET", undefined, many, "anna")).status).toBe(
+				200,
+			);
 	});
 
 	it("is scanned on schedule", async () => {

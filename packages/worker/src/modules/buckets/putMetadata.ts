@@ -1,6 +1,7 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { write } from "./transfer";
@@ -63,6 +64,15 @@ export class PutMetadata extends OpenAPIRoute {
 			throw new HTTPException(404, { message: "Object not found" });
 		}
 
-		return await write(bucket, object, filePath, data.body, true);
+		return await write(
+			bucket,
+			object,
+			filePath,
+			{
+				customMetadata: data.body.customMetadata,
+				httpMetadata: parseMetadata(data.body.httpMetadata),
+			},
+			true,
+		);
 	}
 }

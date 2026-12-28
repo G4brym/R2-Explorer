@@ -96,7 +96,11 @@ describe("main-store", () => {
 				currentRoute: { value: { fullPath: "/my-bucket/files" } },
 			};
 
-			const result = await store.loadServerConfigs(
+			Object.defineProperty(window, "location", {
+				value: { pathname: "/my-bucket/files", search: "", hash: "" },
+				writable: true,
+			});
+			await store.loadServerConfigs(
 				mockRouter as any,
 				{ notify: vi.fn() },
 				true,
@@ -106,6 +110,21 @@ describe("main-store", () => {
 				name: "login",
 				query: { next: "/my-bucket/files" },
 			});
+		});
+
+		it("lets a saved user without access sign in as someone else", async () => {
+			vi.mocked(api.get).mockRejectedValue({
+				response: { status: 403, data: "Permission denied" },
+			});
+			api.defaults.headers.common.Authorization = "Basic x";
+			const push = vi.fn();
+			const notify = vi.fn();
+			expect(
+				await store.loadServerConfigs({ push } as any, { notify } as any, true),
+			).toBeUndefined();
+			delete api.defaults.headers.common.Authorization;
+			expect(notify).toHaveBeenCalled();
+			expect(push.mock.calls[0][0].name).toBe("login");
 		});
 
 		it("throws on error when handleError=false", async () => {

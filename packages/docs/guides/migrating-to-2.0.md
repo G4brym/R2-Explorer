@@ -5,7 +5,15 @@ Version 2.0 is secure by default and needs a D1 database. Your files stay where 
 If something is missing, the dashboard shows a page that tells you what to change. Until then nobody can access your
 buckets.
 
-## 1. Add the database
+## 1. Update the package
+
+Do this together with the next steps. Version 1 ignores the new `auth` setting and would leave your files public.
+
+```bash
+npm install r2-explorer@beta # or @latest, when 2.0 is no longer a beta
+```
+
+## 2. Add the database
 
 Add this to your `wrangler.toml`. Wrangler creates the database on the next deploy, and R2 Explorer creates its tables.
 
@@ -22,7 +30,7 @@ The cron trigger is recommended: it cleans the recycle bin and finds photos uplo
 
 If you deploy with an API token, it also needs the **D1 Edit** permission.
 
-## 2. Choose who has access
+## 3. Choose who has access
 
 Without authentication, 2.0 blocks everyone. The old settings were replaced:
 
@@ -48,9 +56,10 @@ npx wrangler secret put PASSWORD
 ```
 
 With Cloudflare Access, `audience` is now required. It's the **AUD tag** of your Access application. Without it, a login
-for any other application of your team would be accepted.
+for any other application of your team would be accepted. Service tokens are identified by their **Client ID**, use it as
+the `user` in `permissions`.
 
-## 3. Emails
+## 4. Emails
 
 Receiving and reading emails was removed. Emails already in your bucket are **not deleted**, they stay in
 `.r2-explorer/emails/`.
@@ -71,4 +80,7 @@ Before you update, change your Email Routing rules, or new emails will be reject
 ## Going back
 
 Share links created in 2.0, albums and favorites only exist in the database, so version 1 doesn't show them. Links
-created before 2.0 still work in version 1, but not the changes made to them after the update.
+created before 2.0 still work in version 1, but not the changes made to them after the update. When you update again,
+links created in the meantime are imported.
+
+Write the old settings again **before** going back. Version 1 ignores `auth`, so it would leave your files public.

@@ -2,8 +2,9 @@ import { createExecutionContext, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { R2Explorer } from "../../src";
 import { migrate } from "../../src/foundation/database";
+import { visitor } from "../../src/modules/buckets/getShareLink";
 import { write } from "../../src/modules/buckets/transfer";
-import { findShare } from "../../src/modules/shares";
+import { findShare, importShares, revokeShare } from "../../src/modules/shares";
 import type { ConfigInput } from "../../src/types";
 import { createTestRequest } from "./setup";
 
@@ -154,6 +155,70 @@ describe("Links created before 2.0", () => {
 		expect((await call(`${api}/share/${id}`, "DELETE")).status).toBe(200);
 		expect((await call(`/share/${id}`)).status).toBe(404);
 	});
+});
+
+it("never imports a link revoked at the same time", async () => {
+	const id = "c".repeat(32);
+	await bucket.put("file.txt", "content");
+	await bucket.put(
+		`.r2-explorer/sharable-links/${id}.json`,
+		JSON.stringify({ key: "file.txt" }),
+	);
+	await migrate(env.DB);
+	// The file is read, and then someone revokes the link
+	const slow = new Proxy(bucket, {
+		get(target, name) {
+			if (name === "constructor") return { name: "R2Bucket" };
+			if (name !== "get") return Reflect.get(target, name).bind(target);
+			return async (key: string) => {
+				const object = await target.get(key);
+				const text = await object?.text();
+				await revokeShare(env.DB, target, id);
+				return (
+					object && { ...object, json: async () => JSON.parse(text ?? "") }
+				);
+			};
+		},
+	});
+	await importShares(env.DB, slow, "MY_TEST_BUCKET_1");
+	expect(await findShare(env.DB, id)).toBeNull();
+	expect((await call(`/share/${id}`)).status).toBe(404);
+});
+
+it("treats an IPv6 network as one visitor", () => {
+	expect(visitor("1.2.3.4")).toBe("1.2.3.4");
+	expect(visitor("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2");
+	expect(visitor("2001:0DB8:1:2:3:4:5:6")).toBe("2001:db8:1:2");
+	expect(visitor("2001:db8::1")).toBe("2001:db8:0:0");
+	expect(visitor("::1")).toBe("0:0:0:0");
+});
+
+it("doesn't replace files when asked to only create", async () => {
+	const upload = () =>
+		call(`${api}/upload?key=${btoa("new.txt")}&createOnly=true`, "POST", "x");
+	expect((await upload()).status).toBe(200);
+	expect((await upload()).status).toBe(409);
+	const { uploadId } = await bucket.createMultipartUpload("new.txt");
+	const response = await call(`${api}/multipart/complete`, "POST", {
+		key: btoa("new.txt"),
+		uploadId,
+		parts: [],
+		createOnly: true,
+	});
+	expect(response.status).toBe(409);
+});
+
+it("edits the metadata of a file that expires", async () => {
+	await bucket.put("a.txt", "a");
+	const cacheExpiry = "2030-01-01T00:00:00.000Z";
+	const response = await call(`${api}/${btoa("a.txt")}`, "POST", {
+		customMetadata: {},
+		httpMetadata: { cacheExpiry },
+	});
+	expect(response.status).toBe(200);
+	expect(
+		(await bucket.head("a.txt"))?.httpMetadata?.cacheExpiry?.toISOString(),
+	).toBe(cacheExpiry);
 });
 
 it("pages through shares", async () => {
@@ -310,4 +375,16 @@ it("migrates only once", async () => {
 	expect(await env.DB.prepare("SELECT name FROM albums").first("name")).toBe(
 		"keep",
 	);
+});
+
+it("adds what is missing to a database from an earlier version", async () => {
+	await migrate(env.DB);
+	await env.DB.batch([
+		env.DB.prepare("DROP TABLE revoked_shares"),
+		env.DB.prepare("UPDATE explorer_meta SET value='1' WHERE name='schema'"),
+	]);
+	await migrate(env.DB);
+	expect(
+		(await env.DB.prepare("SELECT * FROM revoked_shares").all()).results,
+	).toEqual([]);
 });

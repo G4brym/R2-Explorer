@@ -132,9 +132,6 @@ importers:
       chanfana:
         specifier: ^2.8.3
         version: 2.8.3
-      postal-mime:
-        specifier: ^2.7.6
-        version: 2.7.6
       zod:
         specifier: ^3.25.76
         version: 3.25.76

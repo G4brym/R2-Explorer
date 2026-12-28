@@ -162,6 +162,91 @@ test.describe("Notes", () => {
 		).toBe("my text");
 	});
 
+	/** Slows down some requests, to write while they run. */
+	const slow = (page: Page, url: RegExp, method: string) =>
+		page.route(url, async (route) => {
+			if (route.request().method() === method)
+				await new Promise((r) => setTimeout(r, 900));
+			await route.continue();
+		});
+	const text = async (request: APIRequestContext, key: string) =>
+		(await object(request, key)).text();
+
+	test("keeps what is written while another note opens", async ({
+		page,
+		request,
+	}) => {
+		await uploadFile(request, "Notes/A.md", "first");
+		await uploadFile(request, "Notes/B.md", "second");
+		await page.goto(`/${BUCKET}/notes`);
+		await list(page).getByText("A", { exact: true }).click();
+		await expect(area(page)).toHaveValue("first");
+		await slow(page, /notes\/file/, "GET");
+		await list(page).getByText("B", { exact: true }).click();
+		await area(page).fill("late text");
+		await expect(area(page)).toHaveValue("second");
+		expect(await text(request, "Notes/A.md")).toBe("late text");
+	});
+
+	test("renames slowly while writing, opening or leaving", async ({
+		page,
+		request,
+	}) => {
+		await uploadFile(request, "Notes/A.md", "first");
+		await uploadFile(request, "Notes/B.md", "second");
+		await page.goto(`/${BUCKET}/notes`);
+		await list(page).getByText("A", { exact: true }).click();
+		await expect(area(page)).toHaveValue("first");
+		await slow(page, /\/move$/, "POST");
+		await page.getByLabel("Title").fill("A2");
+		await page.getByLabel("Title").press("Enter");
+		await area(page).fill("while renaming");
+		await area(page).press("Control+s");
+		await expect(list(page).getByText("A2")).toBeVisible();
+		await expect(status(page)).toHaveText("Saved");
+		await expect(page.getByText("changed somewhere else")).toHaveCount(0);
+		expect(await text(request, "Notes/A2.md")).toBe("while renaming");
+		expect((await object(request, "Notes/A.md")).status()).toBe(404);
+
+		await page.getByLabel("Title").fill("A3");
+		await list(page).getByText("B", { exact: true }).click();
+		await expect(area(page)).toHaveValue("second");
+		await expect(list(page).getByText("A3")).toBeVisible();
+		await expect(page.getByLabel("Title")).toHaveValue("B");
+		await expect(area(page)).toHaveValue("second");
+
+		await page.getByLabel("Title").fill("B2");
+		await page.locator(".sidebar").getByText("Files").click();
+		await expect
+			.poll(async () => (await object(request, "Notes/B2.md")).status())
+			.toBe(200);
+		await page.waitForTimeout(300);
+		expect(page.url()).toContain("/files");
+	});
+
+	test("keeps writing in the copy after a conflict", async ({
+		page,
+		request,
+	}) => {
+		await uploadFile(request, "Notes/C.md", "original");
+		await page.goto(`/${BUCKET}/notes`);
+		await list(page).getByText("C", { exact: true }).click();
+		await expect(area(page)).toHaveValue("original");
+		await uploadFile(request, "Notes/C.md", "other device");
+		await area(page).fill("mine");
+		await expect(page.getByText("changed somewhere else")).toBeVisible();
+		await slow(page, /notes\/file/, "PUT");
+		await page.getByRole("button", { name: "Keep both" }).click();
+		await area(page).fill("mine and more");
+		await expect(page.getByLabel("Title")).toHaveValue("C (my version)");
+		await expect(status(page)).toHaveText("Saved");
+		await expect(area(page)).toHaveValue("mine and more");
+		expect(await text(request, "Notes/C (my version).md")).toBe(
+			"mine and more",
+		);
+		expect(await text(request, "Notes/C.md")).toBe("other device");
+	});
+
 	test("pastes images and shows them in the preview", async ({
 		page,
 		request,
@@ -298,6 +383,73 @@ test.describe("Photos", () => {
 		).toBeVisible();
 		await loaded(page, "a (1).jpg");
 		await expect(page.locator(".photo-tile")).toHaveCount(2);
+	});
+
+	test("keeps both photos with the same name from two batches", async ({
+		page,
+		request,
+	}) => {
+		await page.goto(`/${BUCKET}/photos`);
+		await expect(page.getByText("No photos yet")).toBeVisible();
+		await page.route(/\/upload\?/, async (route) => {
+			await new Promise((r) => setTimeout(r, 800));
+			await route.continue();
+		});
+		const buffer = await jpeg(page, "2024:06:01 10:00:00");
+		const first = { name: "a.jpg", mimeType: "image/jpeg", buffer };
+		const input = page.getByTestId("photo-input");
+		await input.setInputFiles([first]);
+		await input.setInputFiles([
+			{ ...first, buffer: Buffer.concat([buffer, Buffer.from("other")]) },
+		]);
+		await expect(page.locator(".photo-tile")).toHaveCount(2);
+		for (const name of ["a", "a (1)"])
+			expect(
+				(await object(request, `Photos/2024/06/${name}.jpg`)).status(),
+			).toBe(200);
+	});
+
+	test("keeps the loaded photos and the viewer open after an upload", async ({
+		page,
+		request,
+	}) => {
+		await page.goto(`/${BUCKET}/files`);
+		const photo = await jpeg(page, "2024:06:01 10:00:00");
+		await uploadFile(request, "Photos/one.jpg", photo);
+		await page.goto(`/${BUCKET}/photos`);
+		await page.getByRole("button", { name: "Open one.jpg" }).click();
+		await page.getByTestId("photo-input").setInputFiles([
+			{
+				name: "new.jpg",
+				mimeType: "image/jpeg",
+				buffer: await jpeg(page, "2025:06:01 10:00:00"),
+			},
+		]);
+		await expect(page.locator(".photo-tile")).toHaveCount(2);
+		await expect(page.locator(".viewer").getByRole("heading")).toHaveText(
+			"one.jpg",
+		);
+	});
+
+	test("explains a file that didn't load and tries again", async ({
+		page,
+		request,
+	}) => {
+		await page.goto(`/${BUCKET}/files`);
+		await uploadFile(
+			request,
+			"Photos/one.jpg",
+			await jpeg(page, "2024:06:01 10:00:00"),
+		);
+		await page.goto(`/${BUCKET}/photos`);
+		await loaded(page, "one.jpg");
+		const original = `**${api}/${encodeURIComponent(encode("Photos/one.jpg"))}`;
+		await page.route(original, (route) => route.abort());
+		await page.getByRole("button", { name: "Open one.jpg" }).click();
+		await expect(page.getByText("Unable to load this file")).toBeVisible();
+		await page.unroute(original);
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect(page.getByRole("button", { name: "Download" })).toBeEnabled();
 	});
 
 	test("browses, favorites, deletes and restores", async ({

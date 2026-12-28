@@ -1,4 +1,5 @@
-// Statements run once, in order. Only append to this list.
+// Applied in order, only append to this list. Two requests can run the same one
+// at the same time, so every statement must be safe to repeat.
 const migrations = [
 	[
 		"CREATE TABLE IF NOT EXISTS explorer_files(bucket TEXT,key TEXT,folded TEXT,size INTEGER,uploaded INTEGER,cycle TEXT,PRIMARY KEY(bucket,key))",
@@ -14,6 +15,7 @@ const migrations = [
 		"CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)",
 		"CREATE TABLE IF NOT EXISTS album_photos(album TEXT,photo TEXT,added INTEGER NOT NULL,PRIMARY KEY(album,photo))",
 	],
+	["CREATE TABLE IF NOT EXISTS revoked_shares(id TEXT PRIMARY KEY)"],
 ];
 
 export async function migrate(db: D1Database) {
@@ -21,14 +23,17 @@ export async function migrate(db: D1Database) {
 		db
 			.prepare("SELECT value FROM explorer_meta WHERE name='schema'")
 			.first<{ value: string }>();
-	const row = await read().catch(() => null);
+	const row = await read().catch((error) => {
+		if (/no such table/i.test(String(error))) return null;
+		throw error;
+	});
 	for (let i = Number(row?.value ?? 0); i < migrations.length; i++)
 		// A batch is a transaction, a failed migration leaves nothing behind
 		await db.batch(
 			[
 				"CREATE TABLE IF NOT EXISTS explorer_meta(name TEXT PRIMARY KEY,value TEXT)",
 				...migrations[i],
-				`INSERT OR REPLACE INTO explorer_meta VALUES('schema','${i + 1}')`,
+				`INSERT INTO explorer_meta VALUES('schema','${i + 1}') ON CONFLICT(name) DO UPDATE SET value=max(CAST(value AS INTEGER),${i + 1})`,
 			].map((sql) => db.prepare(sql)),
 		);
 }

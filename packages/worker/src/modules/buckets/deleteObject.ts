@@ -46,7 +46,7 @@ export class DeleteObject extends OpenAPIRoute {
 		if (c.get("config").recycleBin && !key.startsWith(".r2-explorer/")) {
 			try {
 				const { key: entry } = await moveToTrash(bucket, key);
-				await photoMoved(c.env.DB, bucketName, key, entry);
+				await photoMoved(c.env.DB, bucket, bucketName, key, entry);
 			} catch (error) {
 				if (!(error instanceof HTTPException && error.status === 404))
 					throw error;

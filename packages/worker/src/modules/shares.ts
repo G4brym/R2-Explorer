@@ -24,29 +24,51 @@ type LegacyShare = {
 
 export const shareId = /^[a-f0-9]{10}$|^[a-f0-9]{32}$/;
 const legacyPrefix = ".r2-explorer/sharable-links/";
-export const legacyKey = (id: string) => `${legacyPrefix}${id}.json`;
+const legacyKey = (id: string) => `${legacyPrefix}${id}.json`;
 
 /** Service bindings answer to any method name, so check the type. */
 export function isBucket(value: unknown): value is R2Bucket {
 	return (value as object | undefined)?.constructor?.name === "R2Bucket";
 }
 
-export function insertShare(db: D1Database, share: Share, ignore = false) {
+const values = (share: Share) => [
+	share.id,
+	share.bucket,
+	share.key,
+	share.expires_at,
+	share.password_hash,
+	share.max_downloads,
+	share.downloads,
+	share.created_by,
+	share.created_at,
+];
+
+export function insertShare(db: D1Database, share: Share) {
+	return db
+		.prepare("INSERT INTO shares VALUES(?,?,?,?,?,?,?,?,?)")
+		.bind(...values(share));
+}
+
+/** Never brings back a link revoked while its old file was being read. */
+function importShare(db: D1Database, share: Share) {
 	return db
 		.prepare(
-			`INSERT ${ignore ? "OR IGNORE " : ""}INTO shares VALUES(?,?,?,?,?,?,?,?,?)`,
+			"INSERT OR IGNORE INTO shares SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE NOT EXISTS(SELECT 1 FROM revoked_shares WHERE id=?1)",
 		)
-		.bind(
-			share.id,
-			share.bucket,
-			share.key,
-			share.expires_at,
-			share.password_hash,
-			share.max_downloads,
-			share.downloads,
-			share.created_by,
-			share.created_at,
-		);
+		.bind(...values(share));
+}
+
+export async function revokeShare(
+	db: D1Database,
+	bucket: R2Bucket,
+	id: string,
+) {
+	await db.batch([
+		db.prepare("INSERT OR IGNORE INTO revoked_shares VALUES(?)").bind(id),
+		db.prepare("DELETE FROM shares WHERE id=?").bind(id),
+		db.prepare("DELETE FROM share_attempts WHERE share=?").bind(id),
+	]);
+	await bucket.delete(legacyKey(id));
 }
 
 export function findShare(db: D1Database, id: string) {
@@ -75,15 +97,11 @@ export async function openShare(c: AppContext, id: string) {
 	if (!shareId.test(id)) return null;
 	const share = await findShare(c.env.DB, id);
 	if (share) return share;
-	const { results } = await c.env.DB.prepare(
-		"SELECT name FROM explorer_meta WHERE name LIKE 'shares-imported:%'",
-	).all<{ name: string }>();
-	const imported = new Set(results.map((r) => r.name));
 	for (const [name, bucket] of Object.entries(c.env)) {
-		if (!isBucket(bucket) || imported.has(`shares-imported:${name}`)) continue;
+		if (!isBucket(bucket)) continue;
 		const legacy = await readLegacy(bucket, name, id);
 		if (!legacy) continue;
-		await insertShare(c.env.DB, legacy, true).run();
+		await importShare(c.env.DB, legacy).run();
 		return findShare(c.env.DB, id);
 	}
 	return null;
@@ -121,7 +139,7 @@ export async function importShares(
 			}),
 		);
 		for (const share of found)
-			if (share) statements.push(insertShare(db, share, true));
+			if (share) statements.push(importShare(db, share));
 	}
 	statements.push(
 		page.truncated ? set(cursorFlag, page.cursor) : set(flag, "1"),

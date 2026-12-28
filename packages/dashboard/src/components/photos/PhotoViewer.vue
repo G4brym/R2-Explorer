@@ -36,7 +36,10 @@ const index = computed(() => props.photos.findIndex((p) => p.id === id.value));
 const photo = computed(() => props.photos[index.value]);
 const url = ref("");
 const full = ref(false);
-const failed = ref(false);
+const failed = ref<"" | "format" | "network">("");
+// The whole file is kept in memory, ask before opening a very large one
+const LARGE = 200 * 1024 ** 2;
+const waiting = ref(false);
 const details = ref(false);
 let original: Blob | null = null;
 let controller: AbortController | undefined;
@@ -51,7 +54,23 @@ function clear() {
 	url.value = "";
 	original = null;
 	full.value = false;
-	failed.value = false;
+	failed.value = "";
+	waiting.value = false;
+}
+async function load() {
+	const signal = controller?.signal;
+	if (!signal) return;
+	waiting.value = false;
+	failed.value = "";
+	try {
+		const blob = await loadOriginal(props.bucket, photo.value, signal);
+		if (signal.aborted) return;
+		original = blob;
+		full.value = true;
+		show(blob);
+	} catch {
+		if (!signal.aborted) failed.value = "network";
+	}
 }
 watch(
 	() => photo.value?.id,
@@ -68,15 +87,8 @@ watch(
 					if (!signal.aborted && !full.value && !current.video) show(blob);
 				})
 				.catch(() => {});
-		try {
-			const blob = await loadOriginal(props.bucket, current, signal);
-			if (signal.aborted) return;
-			original = blob;
-			full.value = true;
-			show(blob);
-		} catch {
-			if (!signal.aborted) failed.value = true;
-		}
+		if (current.size > LARGE) waiting.value = true;
+		else load();
 	},
 	{ immediate: true },
 );
@@ -127,9 +139,11 @@ const taken = computed(() =>
         <button v-if="writable" aria-label="Delete" @click="emit('delete',photo)"><Trash2/></button>
       </header>
       <div class="stage" @touchstart.passive="start=$event.touches[0].clientX" @touchend.passive="touchEnd">
-        <video v-if="url && photo.video && !failed" :key="url" :src="url" controls autoplay playsinline @error="failed=true"/>
-        <img v-else-if="url && !failed" :src="url" :alt="photoName(photo)" :class="{preview:!full}" @error="full && (failed=true)"/>
-        <p v-if="failed" class="broken"><ImageOff/>This browser can't show this file. You can download it.</p>
+        <video v-if="url && photo.video && !failed" :key="url" :src="url" controls autoplay playsinline @error="failed='format'"/>
+        <img v-else-if="url && !failed" :src="url" :alt="photoName(photo)" :class="{preview:!full}" @error="full && (failed='format')"/>
+        <div v-if="waiting" class="broken"><p>This file has {{bytesToSize(photo.size)}} and is downloaded before it opens.</p><button class="text" @click="load">Open</button></div>
+        <div v-else-if="failed==='network'" class="broken"><ImageOff/><p>Unable to load this file.</p><button class="text" @click="load">Try again</button></div>
+        <p v-else-if="failed" class="broken"><ImageOff/>This browser can't show this file. You can download it.</p>
         <span v-else-if="!full" class="spinner" role="status" aria-label="Loading"/>
         <button v-if="index>0" class="step previous" aria-label="Previous" @click="move(-1)"><ChevronLeft/></button>
         <button v-if="index<photos.length-1" class="step next" aria-label="Next" @click="move(1)"><ChevronRight/></button>
@@ -150,9 +164,10 @@ button:hover, button[aria-pressed="true"] { background: #fff2; }
 .stage img.preview { filter: blur(3px); }
 .spinner { z-index: 1; width: 30px; height: 30px; filter: drop-shadow(0 0 3px #000); }
 .step { position: absolute; top: calc(50% - 24px); width: 48px; height: 48px; background: #0007; }
+button.text { width: auto; padding: 0 20px; background: #fff2; }
 .previous { left: 14px; }
 .next { right: 14px; }
-.broken { display: grid; justify-items: center; gap: 12px; padding: 20px; text-align: center; }
+.broken { z-index: 1; display: grid; justify-items: center; gap: 12px; padding: 20px; text-align: center; }
 footer { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 14px 20px; font-size: 13px; color: #c5c9d6; }
 .path { overflow-wrap: anywhere; }
 @media (hover: none) { .step { display: none; } }

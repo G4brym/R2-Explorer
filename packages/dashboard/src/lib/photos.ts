@@ -1,5 +1,8 @@
 import { api } from "boot/axios";
-import { onUploaded } from "components/utils/uploadManager";
+import {
+	onUploaded,
+	uploads as transfers,
+} from "components/utils/uploadManager";
 import { encode } from "src/appUtils";
 import {
 	dateFromName,
@@ -16,7 +19,7 @@ export type Photo = {
 	width: number | null;
 	height: number | null;
 	orientation: number;
-	/** 0 none, 1 embedded preview, 2 ready, 3 failed */
+	/** 0 none, 1 embedded preview, 2 ready, 3 failed, 4 failed with a preview */
 	thumb: number;
 	favorite: number;
 };
@@ -256,23 +259,43 @@ export async function planUploads(
 	bucket: string,
 	folder: string,
 	files: File[],
+	onProgress?: (done: number) => void,
 ) {
-	const uploads: { file: File; key: string }[] = [];
-	const taken = new Map<string, File>();
+	const uploads: { file: File; key: string; createOnly: true }[] = [];
+	const taken = new Map<string, { size: number }>();
+	const find = async (key: string) =>
+		taken.get(key) ??
+		// Still being uploaded, so it isn't in the bucket yet
+		transfers.items.find((t) => t.bucket === bucket && t.key === key) ??
+		(await exists(bucket, key));
 	let skipped = 0;
-	for (const file of files) {
-		const wanted = await photoDestination(file, folder);
-		for (let index = 0; ; index++) {
-			const key = numbered(wanted, index);
-			const other = taken.get(key) ?? (await exists(bucket, key));
-			if (!other) {
-				taken.set(key, file);
-				uploads.push({ file, key });
-				break;
-			}
-			if (other.size === file.size) {
-				skipped++;
-				break;
+	for (let i = 0; i < files.length; i += 8) {
+		onProgress?.(i);
+		// The first name is almost always free, check a few at the same time
+		const batch = await Promise.all(
+			files.slice(i, i + 8).map(async (file) => {
+				const wanted = await photoDestination(file, folder);
+				return { file, wanted, first: await find(wanted) };
+			}),
+		);
+		for (const { file, wanted, first } of batch) {
+			for (let index = 0; ; index++) {
+				const key = numbered(wanted, index);
+				const other = taken.get(key) ?? (index ? await find(key) : first);
+				const pending = transfers.items.find((t) => t === other);
+				// The same file again continues an upload that stopped
+				const resumes =
+					pending?.size === file.size &&
+					pending.lastModified === file.lastModified;
+				if (!other || resumes) {
+					taken.set(key, file);
+					uploads.push({ file, key, createOnly: true });
+					break;
+				}
+				if (other.size === file.size) {
+					skipped++;
+					break;
+				}
 			}
 		}
 	}

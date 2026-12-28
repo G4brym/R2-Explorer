@@ -1,4 +1,5 @@
 import { api } from "boot/axios";
+import { uploads as transfers } from "components/utils/uploadManager";
 import { createPinia, setActivePinia } from "pinia";
 import { feedback } from "src/lib/feedback";
 import { renderNote, resolvePath } from "src/lib/markdown";
@@ -54,6 +55,25 @@ describe("Photo uploads", () => {
 			"Photos/2023/05/a (2).jpg",
 			"Photos/2023/05/b.jpg",
 		]);
+	});
+	it("knows about files that are still uploading", async () => {
+		vi.spyOn(api, "get").mockRejectedValue({ response: { status: 404 } });
+		const file = photo("c.jpg", "first");
+		const item = {
+			bucket: "b",
+			key: "Photos/2023/05/c.jpg",
+			size: 5,
+			lastModified: file.lastModified,
+		};
+		transfers.items.push(item as never);
+		const plan = async (f: File) =>
+			(await planUploads("b", "Photos/", [f])).uploads.map((u) => u.key);
+		expect(await plan(photo("c.jpg", "another"))).toEqual([
+			"Photos/2023/05/c (1).jpg",
+		]);
+		// The same file continues its upload
+		expect(await plan(file)).toEqual([item.key]);
+		transfers.items.splice(0);
 	});
 });
 

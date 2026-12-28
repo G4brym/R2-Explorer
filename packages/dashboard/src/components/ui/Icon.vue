@@ -47,8 +47,6 @@ const icons = {
 	folder: Folder,
 	info: Info,
 	link: Link,
-	mark_email_read: MailOpen,
-	mark_email_unread: Mail,
 	note_add: FileText,
 	pause: Pause,
 	play_arrow: Play,

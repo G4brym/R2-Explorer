@@ -6,14 +6,14 @@ export type PhotoInfo = {
 	preview?: Uint8Array;
 };
 
-/** "2024:06:01 10:20:30", an offset like "+01:00" is optional. */
-function exifDate(text: string, offset: string) {
+/**
+ * "2024:06:01 10:20:30". The time where the photo was taken, kept as if it was
+ * UTC: people expect the time they saw on the clock, whatever the time zone.
+ */
+function exifDate(text: string) {
 	const match = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(text);
 	if (!match) return undefined;
-	const zone = /^[+-]\d\d:\d\d$/.test(offset) ? offset : "Z";
-	const time = Date.parse(
-		`${match[1]}-${match[2]}-${match[3]}T${match[4]}${zone}`,
-	);
+	const time = Date.parse(`${match[1]}-${match[2]}-${match[3]}T${match[4]}Z`);
 	return time > 0 ? time : undefined;
 }
 
@@ -49,10 +49,7 @@ function readExif(data: Uint8Array, info: PhotoInfo) {
 	if (pointer) {
 		const { tags } = directory(u32(pointer + 8));
 		const taken = tags.get(0x9003) ?? tags.get(0x9004);
-		// Offsets have 7 bytes, stored outside of the directory like the date
-		const zone = tags.get(0x9011) ?? tags.get(0x9010);
-		if (taken)
-			info.taken = exifDate(text(taken), zone ? text(zone).slice(0, 6) : "");
+		if (taken) info.taken = exifDate(text(taken));
 	}
 	if (main.next) {
 		const { tags } = directory(main.next);

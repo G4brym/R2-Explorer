@@ -74,25 +74,48 @@ function assertAvailable(share: Share) {
 	}
 }
 
-const maxAttempts = 10;
 const attemptWindow = 15 * 60 * 1000;
+const maxAttempts = 10;
+// From everyone together, so many addresses don't help much
+const maxTotalAttempts = 300;
+
+/** An IPv6 connection has a whole /64 of addresses to choose from. */
+export function visitor(ip: string) {
+	if (!ip.includes(":")) return ip;
+	const [start, end] = ip.split("::");
+	const head = start ? start.split(":") : [];
+	const tail = end ? end.split(":") : [];
+	const zeros =
+		end === undefined ? 0 : Math.max(0, 8 - head.length - tail.length);
+	return [...head, ...Array(zeros).fill("0"), ...tail]
+		.slice(0, 4)
+		.map((part) => part.toLowerCase().replace(/^0+(?=.)/, ""))
+		.join(":");
+}
 
 /** Counts the attempt before checking it, parallel guesses can't skip the limit. */
 async function verifyPassword(c: AppContext, share: Share, password: string) {
 	const db = c.env.DB;
-	const ip = c.req.header("cf-connecting-ip") ?? "";
+	const ip = visitor(c.req.header("cf-connecting-ip") ?? "");
 	const now = Date.now();
-	const attempts = await db
-		.prepare(
-			"INSERT INTO share_attempts VALUES(?1,?2,1,?3) ON CONFLICT(share,ip) DO UPDATE SET count=CASE WHEN reset_at<?4 THEN 1 ELSE count+1 END,reset_at=CASE WHEN reset_at<?4 THEN ?3 ELSE reset_at END RETURNING count,reset_at",
+	const count = db.prepare(
+		"INSERT INTO share_attempts VALUES(?1,?2,1,?3) ON CONFLICT(share,ip) DO UPDATE SET count=CASE WHEN reset_at<?4 THEN 1 ELSE count+1 END,reset_at=CASE WHEN reset_at<?4 THEN ?3 ELSE reset_at END RETURNING count,reset_at",
+	);
+	const [mine, total] = (
+		await db.batch<{ count: number; reset_at: number }>(
+			[ip, "*"].map((who) =>
+				count.bind(share.id, who, now + attemptWindow, now),
+			),
 		)
-		.bind(share.id, ip, now + attemptWindow, now)
-		.first<{ count: number; reset_at: number }>();
-	if ((attempts?.count ?? 0) > maxAttempts) {
-		c.header(
-			"Retry-After",
-			String(Math.ceil(((attempts?.reset_at ?? now) - now) / 1000)),
-		);
+	).map(({ results }) => results[0]);
+	const blocked =
+		mine.count > maxAttempts
+			? mine
+			: total.count > maxTotalAttempts
+				? total
+				: null;
+	if (blocked) {
+		c.header("Retry-After", String(Math.ceil((blocked.reset_at - now) / 1000)));
 		return c.text("Too many attempts, try again later", 429);
 	}
 	const stored = share.password_hash ?? "";
@@ -102,6 +125,11 @@ async function verifyPassword(c: AppContext, share: Share, password: string) {
 		db
 			.prepare("DELETE FROM share_attempts WHERE share=? AND ip=?")
 			.bind(share.id, ip),
+		db
+			.prepare(
+				"UPDATE share_attempts SET count=count-1 WHERE share=? AND ip='*'",
+			)
+			.bind(share.id),
 	];
 	if (isLegacyHash(stored)) {
 		share.password_hash = await hashPassword(password);

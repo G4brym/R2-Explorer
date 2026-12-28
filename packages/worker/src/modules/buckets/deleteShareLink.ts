@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { legacyKey, openShare } from "../shares";
+import { openShare, revokeShare } from "../shares";
 
 export class DeleteShareLink extends OpenAPIRoute {
 	schema = {
@@ -51,14 +51,7 @@ export class DeleteShareLink extends OpenAPIRoute {
 			});
 		}
 
-		// The old file goes first, or the link could be imported again
-		await bucket.delete(legacyKey(shareId));
-		await c.env.DB.batch([
-			c.env.DB.prepare("DELETE FROM shares WHERE id=?").bind(shareId),
-			c.env.DB.prepare("DELETE FROM share_attempts WHERE share=?").bind(
-				shareId,
-			),
-		]);
+		await revokeShare(c.env.DB, bucket, shareId);
 
 		return c.json({ success: true });
 	}

@@ -53,7 +53,7 @@ export class MoveObject extends OpenAPIRoute {
 			true,
 			data.body.replace,
 		);
-		await photoMoved(c.env.DB, bucketName, oldKey, newKey);
+		await photoMoved(c.env.DB, bucket, bucketName, oldKey, newKey);
 		return moved;
 	}
 }

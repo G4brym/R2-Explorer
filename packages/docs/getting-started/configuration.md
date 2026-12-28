@@ -1,5 +1,10 @@
 # Configuration
 
+:::warning
+This page is for version 2. Version 1 ignores the `auth` setting and leaves your files open to everyone. Check that your
+`package.json` has `"r2-explorer": "^2.0.0"` or a `2.0.0-beta` version.
+:::
+
 All customizations are applied in the `src/index.ts` file.
 
 Here is all the available options:
