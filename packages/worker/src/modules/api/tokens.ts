@@ -19,6 +19,12 @@ type Token = TokenScope & {
 const hour = 60 * 60 * 1000;
 const day = 24 * hour;
 
+/** Always a folder: "team" would also match "team-secret/". */
+const folder = (path: string) => {
+	const clean = path.trim().replace(/^\/+|\/+$/g, "");
+	return clean && `${clean}/`;
+};
+
 /** The token is 256 random bits, so a plain hash is enough to store it. */
 async function hash(token: string) {
 	const digest = await crypto.subtle.digest(
@@ -147,7 +153,7 @@ export async function createToken(c: AppContext) {
 		user,
 		role: data.role,
 		bucket: data.bucket,
-		prefix: data.prefix,
+		prefix: folder(data.prefix),
 		created_at: now,
 		expires_at: data.expiresIn ? now + data.expiresIn * day : null,
 		used_at: null,

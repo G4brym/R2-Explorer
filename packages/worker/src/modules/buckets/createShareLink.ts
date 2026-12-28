@@ -6,6 +6,9 @@ import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { insertShare, openShare } from "../shares";
 
+/** Ten years in seconds. Dates that are too large can't be shown. */
+export const maxExpiry = 10 * 366 * 24 * 60 * 60;
+
 type ShareInput = {
 	shareId?: string;
 	expiresIn?: number;
@@ -104,6 +107,7 @@ export class CreateShareLink extends OpenAPIRoute {
 								.optional(),
 							expiresIn: z
 								.number()
+								.max(maxExpiry)
 								.optional()
 								.describe("Expiration time in seconds"),
 							password: z.string().optional().describe("Optional password"),

@@ -197,7 +197,7 @@ describe("Objects", () => {
 					parts: [{ partNumber: 1, etag: "x" }],
 				}),
 			),
-		).toBe("400 invalid_request");
+		).toBe("404 not_found");
 	});
 
 	it("manages share links", async () => {
@@ -220,6 +220,65 @@ describe("Objects", () => {
 			"404 not_found",
 		);
 	});
+});
+
+it("keeps the metadata that isn't mentioned", async () => {
+	await bucket.put("a", "x", {
+		httpMetadata: { contentType: "text/plain", cacheControl: "no-cache" },
+		customMetadata: { a: "1", b: "2" },
+	});
+	const response = await call(`${base}/objects/a`, "PATCH", {
+		httpMetadata: { contentLanguage: "pt", cacheControl: null },
+		customMetadata: { b: null, c: "3" },
+	});
+	const data = await response.json<any>();
+	expect(data.httpMetadata).toEqual({
+		contentType: "text/plain",
+		contentLanguage: "pt",
+	});
+	expect(data.customMetadata).toEqual({ a: "1", c: "3" });
+});
+
+it("respects If-Match everywhere", async () => {
+	const saved = await bucket.put("a", "x");
+	const send = (method: string, etag: string, body?: unknown) =>
+		call(`${base}/objects/a`, method, body, open, { "If-Match": etag });
+	const patch = { customMetadata: { a: "1" } };
+	for (const [method, body] of [["GET"], ["PATCH", patch], ["DELETE"]] as const)
+		expect(await error(await send(method, '"other"', body))).toBe(
+			"412 precondition_failed",
+		);
+	expect(await error(await send("GET", "unquoted"))).toBe(
+		"400 invalid_request",
+	);
+	expect((await send("GET", saved.httpEtag)).status).toBe(200);
+	expect((await send("DELETE", saved.httpEtag)).status).toBe(204);
+});
+
+it("explains mistakes instead of asking to try again", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const long = "x".repeat(1025);
+	await bucket.put("a", "x");
+	for (const response of [
+		call(`${base}/objects/${long}`),
+		call(`${base}/objects/${long}`, "PUT", "x"),
+		call(`${base}/copy`, "POST", { from: "a", to: long }),
+		call(`${base}/objects/a`, "PATCH", {
+			customMetadata: { a: "x".repeat(9000) },
+		}),
+		call(`${base}/shares`, "POST", { key: "a", expiresIn: 1e13 }),
+	])
+		expect(await error(await response)).toBe("400 invalid_request");
+});
+
+it("lists links with dates that are too large", async () => {
+	await call(`${base}/shares`);
+	await env.DB.prepare("INSERT INTO shares VALUES(?,?,?,?,?,?,?,?,?)")
+		.bind("d".repeat(32), name, "a", 1e17, null, 0, 0, "x", Date.now())
+		.run();
+	const response = await call(`${base}/shares`);
+	expect(response.status).toBe(200);
+	expect((await response.json<any>()).shares[0].expiresAt).toBeNull();
 });
 
 it("answers every error in the same format", async () => {
@@ -307,6 +366,16 @@ describe("Access tokens", () => {
 		);
 		expect(revoke.status).toBe(204);
 		expect(await error(await get(reader.token))).toBe("401 unauthorized");
+	});
+
+	it("are limited to a folder, not to names that start the same", async () => {
+		await bucket.put("team/a", "1");
+		await bucket.put("team-secret/a", "1");
+		for (const prefix of ["team", "/team/"]) {
+			const { token: secret } = await token({ prefix });
+			expect((await get(secret, "/objects/team/a")).status).toBe(200);
+			expect((await get(secret, "/objects/team-secret/a")).status).toBe(403);
+		}
 	});
 
 	it("never have more access than their owner", async () => {

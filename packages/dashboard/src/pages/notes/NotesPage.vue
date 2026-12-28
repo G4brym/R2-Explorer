@@ -63,7 +63,7 @@ const tag = ref("");
 const loading = ref(true);
 const failed = ref("");
 const opened = ref<Open | null>(null);
-const missing = ref(false);
+const missing = ref<"" | "missing" | "offline">("");
 const text = ref("");
 const title = ref("");
 const preview = ref(false);
@@ -226,37 +226,42 @@ async function openNote() {
 	const request = ++opening;
 	const key = noteKey.value;
 	const name = bucket.value;
-	missing.value = false;
+	missing.value = "";
+	let problem = "" as "" | "missing" | "offline";
 	if (!key) {
 		opened.value = null;
 		return;
 	}
 	if (opened.value?.key === key && opened.value.bucket === name && dirty.value)
 		return;
-	try {
-		const { data } = await api.get(`${base(name)}/file`, { params: { key } });
+	const response = await api
+		.get(`${base(name)}/file`, { params: { key } })
+		.catch((error) => {
+			problem = statusOf(error) === 404 ? "missing" : "offline";
+			return null;
+		});
+	if (request !== opening) return;
+	// The previous note can be edited until this one arrives
+	if (opened.value && dirty.value) {
+		const saved = await save();
 		if (request !== opening) return;
-		// The previous note can be edited until this one arrives
-		const previous = opened.value;
-		if (previous && dirty.value) {
-			const saved = await save();
-			if (request !== opening) return;
-			if (!saved) {
-				notSaved();
-				showOpened();
-				return;
-			}
+		if (!saved) {
+			notSaved();
+			showOpened();
+			return;
 		}
-		opened.value = { bucket: name, key, etag: data.etag, saved: data.content };
-		text.value = data.content;
-		title.value = titleOf(key);
-		status.value = "";
-		if (!writable.value) preview.value = true;
-	} catch {
-		if (request !== opening) return;
-		opened.value = null;
-		missing.value = true;
 	}
+	missing.value = problem;
+	if (!response) {
+		opened.value = null;
+		return;
+	}
+	const { etag, content } = response.data;
+	opened.value = { bucket: name, key, etag, saved: content };
+	text.value = content;
+	title.value = titleOf(key);
+	status.value = "";
+	if (!writable.value) preview.value = true;
 }
 async function create(name: string, content = "") {
 	const url = `${base()}/file`;
@@ -494,7 +499,7 @@ onBeforeUnmount(() => {
       <article v-if="preview" ref="rendered" class="markdown note-body" v-html="html"/>
       <textarea v-else ref="area" v-model="text" class="note-body" aria-label="Note" placeholder="Write in Markdown. Add #tags to organize, or paste an image." :readonly="!writable" @paste="paste"/>
     </section>
-    <section v-else class="note"><div class="empty"><NotebookPen/><h2>{{missing?'Note not found':'Select a note'}}</h2><p>{{missing?'It may have been moved or deleted.':`Notes are Markdown files in ${folder}`}}</p></div></section>
+    <section v-else class="note"><div class="empty"><NotebookPen/><h2>{{missing==='offline'?'Unable to open the note':missing?'Note not found':'Select a note'}}</h2><Button v-if="missing==='offline'" variant="outline" @click="openNote">Try again</Button><p v-else>{{missing?'It may have been moved or deleted.':`Notes are Markdown files in ${folder}`}}</p></div></section>
   </div>
 </template>
 <style>

@@ -188,6 +188,29 @@ test.describe("Notes", () => {
 		expect(await text(request, "Notes/A.md")).toBe("late text");
 	});
 
+	test("keeps the text when the next note doesn't open", async ({
+		page,
+		request,
+	}) => {
+		await uploadFile(request, "Notes/A.md", "first");
+		await uploadFile(request, "Notes/B.md", "second");
+		await page.goto(`/${BUCKET}/notes`);
+		await list(page).getByText("A", { exact: true }).click();
+		await expect(area(page)).toHaveValue("first");
+		const next = /notes\/file\?key=.*B\.md/;
+		await page.route(next, async (route) => {
+			await new Promise((r) => setTimeout(r, 900));
+			await route.abort();
+		});
+		await list(page).getByText("B", { exact: true }).click();
+		await area(page).fill("late text");
+		await expect(page.getByText("Unable to open the note")).toBeVisible();
+		expect(await text(request, "Notes/A.md")).toBe("late text");
+		await page.unroute(next);
+		await page.getByRole("button", { name: "Try again" }).click();
+		await expect(area(page)).toHaveValue("second");
+	});
+
 	test("renames slowly while writing, opening or leaving", async ({
 		page,
 		request,

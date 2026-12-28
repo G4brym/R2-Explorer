@@ -272,7 +272,6 @@ async function scanPage(
 		.bind(name, folder, folder, cycle)
 		.all<{ id: string; key: string }>();
 	await removePhotos(db, bucket, await gone(bucket, results));
-	await backupAlbums(db, bucket, name);
 	return { cursor: null, found: found.length, added };
 }
 
@@ -294,6 +293,12 @@ export async function scanPhotos(
 		: null;
 	if (!state || !all.includes(state.folder))
 		state = all[0] ? { folder: all[0], cycle: String(Date.now()) } : null;
+	if (!state) return;
+	const save = () =>
+		db
+			.prepare("INSERT OR REPLACE INTO explorer_meta VALUES(?,?)")
+			.bind(flag, state && JSON.stringify(state))
+			.run();
 	for (let i = 0; i < 5 && state; i++) {
 		const { cursor } = await scanPage(
 			db,
@@ -308,12 +313,12 @@ export async function scanPhotos(
 			const next = all[all.indexOf(state.folder) + 1];
 			state = next ? { folder: next, cycle: String(Date.now()) } : null;
 		}
+		// Now, the limits of the plan can stop this at any moment
+		await save();
 	}
-	if (!state) await forgetOutside(db, bucket, name, all);
-	await db
-		.prepare("INSERT OR REPLACE INTO explorer_meta VALUES(?,?)")
-		.bind(flag, state ? JSON.stringify(state) : null)
-		.run();
+	if (state) return;
+	await forgetOutside(db, bucket, name, all);
+	await backupAlbums(db, bucket, name);
 }
 
 const bucketName = (c: AppContext) => c.req.param("bucket") ?? "";
@@ -469,6 +474,7 @@ async function scan(c: AppContext) {
 		String(cycle),
 		typeof input.cursor === "string" ? input.cursor : undefined,
 	);
+	if (!result.cursor) await backupAlbums(c.env.DB, c.env[name], name);
 	return c.json({ ...result, cycle: String(cycle) });
 }
 

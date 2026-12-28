@@ -171,4 +171,33 @@ test.describe("Share links", () => {
 		await page.getByRole("button", { name: "OK" }).click();
 		await expect(revoke).toHaveCount(count - 1);
 	});
+
+	test("keeps the expiry when the field is cleared", async ({
+		page,
+		request,
+	}) => {
+		const shares = `/api/v2/buckets/${BUCKET}/shares`;
+		await uploadFile(request, "expiry.txt", "x");
+		const created = await (
+			await request.post(shares, {
+				data: { key: "expiry.txt", expiresIn: 3600 },
+			})
+		).json();
+		await page.goto(`/${BUCKET}/files`);
+		await page.getByRole("button", { name: "Manage Shares" }).click();
+		await page.getByRole("button", { name: /edit/i }).first().click();
+		const field = page.getByLabel(/Expires in/);
+		await field.fill("5");
+		await field.fill("");
+		const sent = page.waitForResponse(
+			(r) => r.request().method() === "POST" && r.url().endsWith("/share"),
+		);
+		await page.getByRole("button", { name: "Save changes" }).click();
+		await sent;
+		const list = (await (await request.get(shares)).json()).shares;
+		const share = list.find((s: { id: string }) => s.id === created.id);
+		expect(share.expiresAt).toBe(created.expiresAt);
+		await request.delete(`${shares}/${created.id}`);
+		await deleteObject(request, "expiry.txt");
+	});
 });

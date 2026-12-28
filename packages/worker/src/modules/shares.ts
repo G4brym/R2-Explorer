@@ -107,7 +107,10 @@ export async function openShare(c: AppContext, id: string) {
 	return null;
 }
 
-/** Imports every old link of a bucket, once. */
+/**
+ * Imports the old links of a bucket. Looks again after an hour, version 1 may
+ * have been used in the meantime. Only new links are read.
+ */
 export async function importShares(
 	db: D1Database,
 	bucket: R2Bucket,
@@ -124,25 +127,36 @@ export async function importShares(
 		db
 			.prepare("INSERT OR REPLACE INTO explorer_meta VALUES(?,?)")
 			.bind(key, value);
-	if (await get(flag)) return;
+	if (Date.now() - Number(await get(flag)) < 60 * 60 * 1000) return;
 	const page = await bucket.list({
 		prefix: legacyPrefix,
 		cursor: (await get(cursorFlag)) ?? undefined,
 		limit: 200,
 	});
+	const ids = page.objects
+		.map(({ key }) => key.slice(legacyPrefix.length, -".json".length))
+		.filter((id) => shareId.test(id));
+	const { results } = await db
+		.prepare(
+			"SELECT id FROM shares WHERE id IN (SELECT value FROM json_each(?1)) UNION SELECT id FROM revoked_shares WHERE id IN (SELECT value FROM json_each(?1))",
+		)
+		.bind(JSON.stringify(ids))
+		.all<{ id: string }>();
+	const known = new Set(results.map(({ id }) => id));
+	const fresh = ids.filter((id) => !known.has(id));
 	const statements: D1PreparedStatement[] = [];
-	for (let i = 0; i < page.objects.length; i += 5) {
+	for (let i = 0; i < fresh.length; i += 5) {
 		const found = await Promise.all(
-			page.objects.slice(i, i + 5).map(({ key }) => {
-				const id = key.slice(legacyPrefix.length, -".json".length);
-				return shareId.test(id) ? readLegacy(bucket, name, id) : null;
-			}),
+			fresh.slice(i, i + 5).map((id) => readLegacy(bucket, name, id)),
 		);
 		for (const share of found)
 			if (share) statements.push(importShare(db, share));
 	}
-	statements.push(
-		page.truncated ? set(cursorFlag, page.cursor) : set(flag, "1"),
-	);
+	if (page.truncated) statements.push(set(cursorFlag, page.cursor));
+	else
+		statements.push(
+			set(flag, String(Date.now())),
+			db.prepare("DELETE FROM explorer_meta WHERE name=?").bind(cursorFlag),
+		);
 	await db.batch(statements);
 }

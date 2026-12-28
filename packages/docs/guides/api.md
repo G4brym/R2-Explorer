@@ -14,6 +14,7 @@ export URL="https://my-r2-explorer.com/api/v2"
 curl -H "Authorization: Bearer $TOKEN" "$URL/buckets"
 ```
 
+- Changing your password doesn't stop your tokens. Revoke them too if someone else may have used your account.
 - A token can be limited to a bucket, a folder and a role: `reader`, `editor` or `admin`.
 - It never has more access than the person that created it. When that person loses access, so does the token.
 - With `auth.users`, removing a user from the configuration stops their tokens. With Cloudflare Access, revoke them in the
@@ -36,7 +37,7 @@ The path of a file goes in the URL. Encode special characters, but not the slash
 | `GET /buckets/{bucket}/objects/{path}` | Download. Supports `Range` and `If-None-Match` |
 | `HEAD /buckets/{bucket}/objects/{path}` | Size, type and `ETag` |
 | `PUT /buckets/{bucket}/objects/{path}` | Upload, up to the request limit of your Cloudflare plan (100 MB in the free plan) |
-| `PATCH /buckets/{bucket}/objects/{path}` | Change `httpMetadata` or `customMetadata`. What you don't send is kept |
+| `PATCH /buckets/{bucket}/objects/{path}` | Change `httpMetadata` or `customMetadata`. Fields you don't send are kept, `null` removes one |
 | `DELETE /buckets/{bucket}/objects/{path}` | Delete, to the recycle bin when it's on |
 | `POST /buckets/{bucket}/copy` | `{ "from", "to", "replace" }` |
 | `POST /buckets/{bucket}/move` | `{ "from", "to", "replace" }` |
@@ -52,6 +53,8 @@ curl -H "Authorization: Bearer $TOKEN" -H "If-None-Match: *" -T a.txt "$URL/buck
 # List a folder
 curl -H "Authorization: Bearer $TOKEN" "$URL/buckets/MY_BUCKET/objects?prefix=reports/&delimiter=/"
 ```
+
+`If-Match` with an `ETag` works in `GET`, `PUT`, `PATCH` and `DELETE`: the answer is `412` when the file is another version.
 
 When `cursor` isn't `null`, send it back to get the next page. A page can be empty and still have a `cursor`.
 
@@ -72,7 +75,7 @@ These need the `admin` role in the whole bucket.
 | Request | Description |
 |---|---|
 | `GET /buckets/{bucket}/shares` | List, 25 per page. Accepts `cursor` |
-| `POST /buckets/{bucket}/shares` | `{ "key", "password", "expiresIn", "maxDownloads" }`, with `expiresIn` in seconds |
+| `POST /buckets/{bucket}/shares` | `{ "key", "password", "expiresIn", "maxDownloads" }`, with `expiresIn` in seconds, up to 10 years |
 | `DELETE /buckets/{bucket}/shares/{id}` | Revoke |
 
 ## Errors
@@ -92,5 +95,6 @@ These need the `admin` role in the whole bucket.
 | 412 | `precondition_failed` |
 | 415 | `unsupported_media_type` |
 | 416 | `range_not_satisfiable` |
+| 429 | `too_many_requests` |
 | 500 | `internal_error` |
 | 503 | `setup_required` |

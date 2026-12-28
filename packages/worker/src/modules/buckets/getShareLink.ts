@@ -101,19 +101,17 @@ async function verifyPassword(c: AppContext, share: Share, password: string) {
 	const count = db.prepare(
 		"INSERT INTO share_attempts VALUES(?1,?2,1,?3) ON CONFLICT(share,ip) DO UPDATE SET count=CASE WHEN reset_at<?4 THEN 1 ELSE count+1 END,reset_at=CASE WHEN reset_at<?4 THEN ?3 ELSE reset_at END RETURNING count,reset_at",
 	);
-	const [mine, total] = (
-		await db.batch<{ count: number; reset_at: number }>(
-			[ip, "*"].map((who) =>
-				count.bind(share.id, who, now + attemptWindow, now),
-			),
-		)
-	).map(({ results }) => results[0]);
-	const blocked =
-		mine.count > maxAttempts
-			? mine
-			: total.count > maxTotalAttempts
-				? total
-				: null;
+	const attempt = (who: string) =>
+		count
+			.bind(share.id, who, now + attemptWindow, now)
+			.first<{ count: number; reset_at: number }>();
+	const mine = await attempt(ip);
+	let blocked = mine && mine.count > maxAttempts ? mine : null;
+	// One blocked visitor can't use the attempts of everyone else
+	if (!blocked) {
+		const total = await attempt("*");
+		if (total && total.count > maxTotalAttempts) blocked = total;
+	}
 	if (blocked) {
 		c.header("Retry-After", String(Math.ceil((blocked.reset_at - now) / 1000)));
 		return c.text("Too many attempts, try again later", 429);

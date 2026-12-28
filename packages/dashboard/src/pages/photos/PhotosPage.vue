@@ -334,11 +334,13 @@ const checking = ref<{ done: number; total: number } | null>(null);
 let planning: Promise<unknown> = Promise.resolve();
 /** One at a time, each batch has to know the names used by the previous one. */
 function upload(files: File[]) {
-	planning = planning.then(() => startUpload(files));
-}
-async function startUpload(files: File[]) {
+	// The user can open another bucket while this waits
+	const target = bucket.value;
 	const folder = uploadFolder.value;
-	if (!folder) return;
+	if (folder)
+		planning = planning.then(() => startUpload(files, target, folder));
+}
+async function startUpload(files: File[], target: string, folder: string) {
 	const valid = files.filter((file) => isPhotoName(file.name));
 	if (valid.length < files.length)
 		feedback.notify({
@@ -346,7 +348,6 @@ async function startUpload(files: File[]) {
 			message: `${files.length - valid.length} files aren't photos or videos and were ignored`,
 		});
 	if (!valid.length) return;
-	const target = bucket.value;
 	try {
 		checking.value = { done: 0, total: valid.length };
 		const { uploads, skipped } = await planUploads(

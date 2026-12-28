@@ -388,3 +388,48 @@ it("adds what is missing to a database from an earlier version", async () => {
 		(await env.DB.prepare("SELECT * FROM revoked_shares").all()).results,
 	).toEqual([]);
 });
+
+it("doesn't let one visitor block a link for everyone", async () => {
+	await bucket.put("a.txt", "a");
+	const created = await call(`${api}/${btoa("a.txt")}/share`, "POST", {
+		password: "right",
+	});
+	const { shareId } = await created.json<{ shareId: string }>();
+	const open = (password: string, ip: string) =>
+		R2Explorer({ public: true, readonly: false }).fetch(
+			new Request(`http://localhost/share/${shareId}?password=${password}`, {
+				headers: { "cf-connecting-ip": ip },
+			}),
+			env,
+			createExecutionContext(),
+		);
+	for (let i = 0; i < 40; i++) await (await open("no", "1.1.1.1")).text();
+	const row = await env.DB.prepare(
+		"SELECT count FROM share_attempts WHERE share=? AND ip='*'",
+	)
+		.bind(shareId)
+		.first<number>("count");
+	expect(row).toBe(10);
+	const other = await open("right", "2.2.2.2");
+	expect(other.status).toBe(200);
+	await other.text();
+});
+
+it("imports links created by version 1 after going back", async () => {
+	const list = async () =>
+		(
+			await (await call(`${api}/shares`)).json<{ shares: { key: string }[] }>()
+		).shares.map((s) => s.key);
+	const old = (id: string, key: string) =>
+		bucket.put(
+			`.r2-explorer/sharable-links/${id.repeat(32)}.json`,
+			JSON.stringify({ key }),
+		);
+	await old("e", "first");
+	expect(await list()).toEqual(["first"]);
+	await old("f", "second");
+	expect(await list()).toEqual(["first"]);
+	vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 3600e3);
+	expect((await list()).sort()).toEqual(["first", "second"]);
+	vi.restoreAllMocks();
+});

@@ -9,7 +9,7 @@ import {
 	requireKey,
 } from "../../foundation/permissions";
 import type { AppContext, AppEnv, AppVariables } from "../../types";
-import { saveShare } from "../buckets/createShareLink";
+import { maxExpiry, saveShare } from "../buckets/createShareLink";
 import { deleteObject } from "../buckets/deleteObject";
 import { deleteShare } from "../buckets/deleteShareLink";
 import { serveObject } from "../buckets/getObject";
@@ -32,7 +32,22 @@ const codes: Record<number, string> = {
 	412: "precondition_failed",
 	415: "unsupported_media_type",
 	416: "range_not_satisfiable",
+	429: "too_many_requests",
 	503: "unavailable",
+};
+
+/** R2 errors that aren't failures of the server, by the number in the message. */
+const r2Errors: Record<string, [number, string]> = {
+	10007: [404, "File not found"],
+	10011: [400, "Every part except the last needs at least 5 MB"],
+	10012: [400, "The metadata is too large, the limit is 8192 bytes"],
+	10013: [400, "The body is incomplete"],
+	10020: [400, "The file name is too long or has invalid characters"],
+	10024: [404, "Upload not found"],
+	10025: [400, "One of the parts doesn't exist"],
+	10048: [400, "Every part except the last needs the same size"],
+	10058: [429, "Too many requests, try again in a moment"],
+	100100: [400, "The file is too large"],
 };
 
 export const errorBody = (code: string, message: string) => ({
@@ -57,7 +72,12 @@ export const apiErrors: MiddlewareHandler<Env> = async (c, next) => {
 			status = 403;
 		}
 	} catch {}
-	if (status >= 500) {
+	const known =
+		r2Errors[/\((\d+)\)\s*$/.exec(c.error?.message ?? "")?.[1] ?? ""];
+	if (status >= 500 && known) {
+		[status, message] = known;
+		code = codes[status];
+	} else if (status >= 500) {
 		code = "internal_error";
 		message = "Something went wrong, try again";
 	}
@@ -78,6 +98,32 @@ const fail = (status: 400 | 404 | 409 | 411 | 412, message: string): never => {
 
 const name = (c: AppContext) => c.req.param("bucket") ?? "";
 
+/** The limit of R2. */
+const validKey = (key: string) => new TextEncoder().encode(key).length <= 1024;
+const checkKey = (key: string) =>
+	validKey(key) ? key : fail(400, "The file name is too long");
+const keyField = z
+	.string()
+	.min(1)
+	.refine(validKey, "The file name is too long");
+
+/** Values of `If-Match` and `If-None-Match`: `*` or ETags with their quotes. */
+function etags(c: AppContext, header: string) {
+	const value = c.req.header(header)?.trim();
+	if (!value) return null;
+	if (!/^(\*|(W\/)?"[^"]*"(\s*,\s*(W\/)?"[^"]*")*)$/.test(value))
+		fail(400, `${header} needs the ETag with its quotes`);
+	return value;
+}
+/** Stops when the file isn't the version this person knows. */
+async function requireMatch(c: AppContext, key: string) {
+	const value = etags(c, "If-Match");
+	if (!value) return;
+	const object = await c.env[name(c)].head(key);
+	if (!object || (value !== "*" && !value.includes(object.httpEtag)))
+		fail(412, "The file doesn't match the condition");
+}
+
 /** The path after `/objects/`, with its slashes. */
 function objectKey(c: AppContext) {
 	const { pathname } = new URL(c.req.url);
@@ -88,8 +134,12 @@ function objectKey(c: AppContext) {
 	} catch {
 		fail(400, "The path isn't correctly encoded");
 	}
-	return key || fail(400, "The file name is missing");
+	return checkKey(key || fail(400, "The file name is missing"));
 }
+
+/** Null when there is none, or when it's too far away to be a valid date. */
+const date = (time?: number) =>
+	time && time <= 8.64e15 ? new Date(time).toISOString() : null;
 
 const describe = (object: R2Object) => ({
 	key: object.key,
@@ -103,21 +153,29 @@ const describe = (object: R2Object) => ({
 const metadata = z.object({
 	httpMetadata: z
 		.object({
-			contentType: z.string(),
-			contentLanguage: z.string(),
-			contentDisposition: z.string(),
-			contentEncoding: z.string(),
-			cacheControl: z.string(),
-			cacheExpiry: z.iso.datetime({ offset: true }),
+			contentType: z.string().nullable(),
+			contentLanguage: z.string().nullable(),
+			contentDisposition: z.string().nullable(),
+			contentEncoding: z.string().nullable(),
+			cacheControl: z.string().nullable(),
+			cacheExpiry: z.iso.datetime({ offset: true }).nullable(),
 		})
 		.partial()
 		.strict()
 		.optional(),
-	customMetadata: z.record(z.string(), z.string()).optional(),
+	customMetadata: z.record(z.string(), z.string().nullable()).optional(),
 });
+/** Keeps what isn't mentioned, and removes what is null. */
+const merge = <T>(old: object | undefined, changes: object = {}) =>
+	Object.fromEntries(
+		Object.entries({ ...old, ...changes }).filter(
+			([, value]) => value !== null,
+		),
+	) as T;
+
 const destination = z.object({
-	from: z.string().min(1),
-	to: z.string().min(1),
+	from: keyField,
+	to: keyField,
 	replace: z.boolean().default(false),
 });
 
@@ -162,8 +220,8 @@ async function putObject(c: AppContext) {
 	for (const [header, value] of headers)
 		if (header.startsWith("x-meta-")) customMetadata[header.slice(7)] = value;
 	const onlyIf = new Headers();
-	for (const header of ["if-match", "if-none-match"]) {
-		const value = headers.get(header);
+	for (const header of ["If-Match", "If-None-Match"]) {
+		const value = etags(c, header);
 		if (value) onlyIf.set(header, value);
 	}
 	const saved = await c.env[bucket].put(key, body ?? "", {
@@ -180,6 +238,7 @@ async function patchObject(c: AppContext) {
 	const key = objectKey(c);
 	requireKey(c, bucket, key);
 	const data = await jsonBody(c, metadata);
+	await requireMatch(c, key);
 	const object = await c.env[bucket].head(key);
 	if (!object) return fail(404, "File not found");
 	const saved = await write(
@@ -187,24 +246,16 @@ async function patchObject(c: AppContext) {
 		object,
 		key,
 		{
-			httpMetadata: data.httpMetadata
-				? parseMetadata(data.httpMetadata)
-				: object.httpMetadata,
-			customMetadata: data.customMetadata ?? object.customMetadata,
+			httpMetadata: parseMetadata(
+				merge(object.httpMetadata, data.httpMetadata),
+			),
+			customMetadata: merge(object.customMetadata, data.customMetadata),
 		},
 		true,
 	);
 	return c.json(describe(saved as R2Object));
 }
 
-/** Wrong ids and parts are reported by R2 as plain errors. */
-async function upload<T>(action: () => Promise<T>) {
-	try {
-		return await action();
-	} catch (error) {
-		return fail(400, (error as Error).message);
-	}
-}
 function resume(c: AppContext, key: string) {
 	if (!key) fail(400, "key is required");
 	requireKey(c, name(c), key);
@@ -241,11 +292,20 @@ export function registerApi(app: Hono<Env>) {
 	app.use(`${base}/*`, known);
 
 	app.get(`${base}/objects`, listObjects);
-	app.get(`${base}/objects/*`, (c) => serveObject(c, name(c), objectKey(c)));
+	app.get(`${base}/objects/*`, async (c) => {
+		const key = objectKey(c);
+		requireKey(c, name(c), key, false);
+		etags(c, "If-None-Match");
+		await requireMatch(c, key);
+		return serveObject(c, name(c), key);
+	});
 	app.put(`${base}/objects/*`, putObject);
 	app.patch(`${base}/objects/*`, patchObject);
 	app.delete(`${base}/objects/*`, async (c) => {
-		await deleteObject(c, name(c), objectKey(c));
+		const key = objectKey(c);
+		requireKey(c, name(c), key);
+		await requireMatch(c, key);
+		await deleteObject(c, name(c), key);
 		return c.body(null, 204);
 	});
 	app.post(`${base}/copy`, async (c) => {
@@ -262,13 +322,13 @@ export function registerApi(app: Hono<Env>) {
 	});
 
 	app.post(`${base}/uploads`, async (c) => {
-		const data = await jsonBody(c, metadata.extend({ key: z.string().min(1) }));
+		const data = await jsonBody(c, metadata.extend({ key: keyField }));
 		requireKey(c, name(c), data.key);
 		const { uploadId, key } = await c.env[name(c)].createMultipartUpload(
 			data.key,
 			{
-				httpMetadata: parseMetadata(data.httpMetadata),
-				customMetadata: data.customMetadata,
+				httpMetadata: parseMetadata(merge({}, data.httpMetadata)),
+				customMetadata: merge({}, data.customMetadata),
 			},
 		);
 		return c.json({ id: uploadId, key }, 201);
@@ -281,7 +341,7 @@ export function registerApi(app: Hono<Env>) {
 			fail(400, "Part numbers go from 1 to 10000");
 		if (!body || !headers.has("content-length"))
 			return fail(411, "Content-Length is required");
-		return c.json(await upload(() => target.uploadPart(part, body)));
+		return c.json(await target.uploadPart(part, body));
 	});
 	app.post(`${base}/uploads/:id/complete`, async (c) => {
 		const data = await jsonBody(
@@ -298,11 +358,11 @@ export function registerApi(app: Hono<Env>) {
 		// Can't be atomic, R2 has no conditional multipart uploads
 		if (!data.replace && (await c.env[name(c)].head(data.key)))
 			fail(409, "Destination already exists");
-		return c.json(describe(await upload(() => target.complete(data.parts))));
+		return c.json(describe(await target.complete(data.parts)));
 	});
 	app.delete(`${base}/uploads/:id`, async (c) => {
 		const target = resume(c, c.req.query("key") ?? "");
-		await upload(() => target.abort());
+		await target.abort();
 		return c.body(null, 204);
 	});
 
@@ -312,7 +372,7 @@ export function registerApi(app: Hono<Env>) {
 		id: share.shareId,
 		url: share.shareUrl,
 		key: share.key,
-		expiresAt: share.expiresAt ? new Date(share.expiresAt).toISOString() : null,
+		expiresAt: date(share.expiresAt),
 		maxDownloads: share.maxDownloads ?? null,
 		downloads: share.currentDownloads,
 		hasPassword: share.hasPassword,
@@ -333,7 +393,7 @@ export function registerApi(app: Hono<Env>) {
 			z.object({
 				key: z.string().min(1),
 				password: z.string().min(1).optional(),
-				expiresIn: z.number().int().positive().optional(),
+				expiresIn: z.number().int().positive().max(maxExpiry).optional(),
 				maxDownloads: z.number().int().positive().optional(),
 			}),
 		);
@@ -343,9 +403,7 @@ export function registerApi(app: Hono<Env>) {
 				id: share.shareId,
 				url: share.shareUrl,
 				key,
-				expiresAt: share.expiresAt
-					? new Date(share.expiresAt).toISOString()
-					: null,
+				expiresAt: date(share.expiresAt),
 			},
 			201,
 		);

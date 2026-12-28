@@ -181,7 +181,10 @@ export default defineComponent({
 					maxDownloads?: number;
 				} = {};
 				const hours = Number(this.expiresInHours);
-				const typed = this.expiresInHours !== null;
+				// An empty number field is an empty string
+				const typed = ![null, ""].includes(
+					this.expiresInHours as string | null,
+				);
 				if (this.editing) {
 					options.shareId = this.editing;
 					if (this.removePassword) options.password = "";
