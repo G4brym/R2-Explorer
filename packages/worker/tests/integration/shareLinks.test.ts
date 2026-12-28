@@ -1,5 +1,6 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Share, findShare } from "../../src/modules/shares";
 import { createTestApp, createTestRequest } from "./setup";
 
 describe("Share Links Endpoints", () => {
@@ -36,7 +37,7 @@ describe("Share Links Endpoints", () => {
 	});
 
 	describe("Create Share Link (POST /api/buckets/:bucket/:key/share)", () => {
-		it.skip("should create a basic share link without options", async () => {
+		it("should create a basic share link without options", async () => {
 			const encodedKey = btoa(testFileName);
 			const request = createTestRequest(
 				`/api/buckets/MY_TEST_BUCKET_1/${encodedKey}/share`,
@@ -59,9 +60,7 @@ describe("Share Links Endpoints", () => {
 			expect(body.expiresAt).toBeUndefined();
 
 			// Verify share metadata was stored
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${body.shareId}.json`,
-			);
+			const shareMetadata = await findShare(env.DB, body.shareId);
 			expect(shareMetadata).toBeDefined();
 		});
 
@@ -88,11 +87,9 @@ describe("Share Links Endpoints", () => {
 			expect(body.expiresAt).toBeLessThanOrEqual(Date.now() + expiresIn * 1000);
 
 			// Verify metadata includes expiration
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${body.shareId}.json`,
-			);
-			const metadata = JSON.parse((await shareMetadata?.text()) || "{}");
-			expect(metadata.expiresAt).toBe(body.expiresAt);
+			const shareMetadata = await findShare(env.DB, body.shareId);
+			const metadata = shareMetadata as Share;
+			expect(metadata.expires_at).toBe(body.expiresAt);
 		});
 
 		it("should create share link with password", async () => {
@@ -110,13 +107,11 @@ describe("Share Links Endpoints", () => {
 			const body = (await response.json()) as { shareId: string };
 
 			// Verify password is hashed in metadata
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${body.shareId}.json`,
-			);
-			const metadata = JSON.parse((await shareMetadata?.text()) || "{}");
-			expect(metadata.passwordHash).toBeDefined();
-			expect(metadata.passwordHash).not.toBe(password); // Should be hashed
-			expect(metadata.passwordHash).toHaveLength(64); // SHA-256 hex length
+			const shareMetadata = await findShare(env.DB, body.shareId);
+			const metadata = shareMetadata as Share;
+			expect(metadata.password_hash).toBeDefined();
+			expect(metadata.password_hash).not.toBe(password); // Should be hashed
+			expect(metadata.password_hash).toMatch(/^pbkdf2\$/);
 		});
 
 		it("should create share link with max downloads", async () => {
@@ -134,12 +129,10 @@ describe("Share Links Endpoints", () => {
 			const body = (await response.json()) as { shareId: string };
 
 			// Verify max downloads in metadata
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${body.shareId}.json`,
-			);
-			const metadata = JSON.parse((await shareMetadata?.text()) || "{}");
-			expect(metadata.maxDownloads).toBe(maxDownloads);
-			expect(metadata.currentDownloads).toBe(0);
+			const shareMetadata = await findShare(env.DB, body.shareId);
+			const metadata = shareMetadata as Share;
+			expect(metadata.max_downloads).toBe(maxDownloads);
+			expect(metadata.downloads).toBe(0);
 		});
 
 		it("should return 404 for non-existent file", async () => {
@@ -174,17 +167,15 @@ describe("Share Links Endpoints", () => {
 				expiresAt: number;
 			};
 
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${body.shareId}.json`,
-			);
-			const metadata = JSON.parse((await shareMetadata?.text()) || "{}");
+			const shareMetadata = await findShare(env.DB, body.shareId);
+			const metadata = shareMetadata as Share;
 
-			expect(metadata.expiresAt).toBeDefined();
-			expect(metadata.passwordHash).toBeDefined();
-			expect(metadata.maxDownloads).toBe(10);
+			expect(metadata.expires_at).toBeDefined();
+			expect(metadata.password_hash).toBeDefined();
+			expect(metadata.max_downloads).toBe(10);
 			expect(metadata.bucket).toBe("MY_TEST_BUCKET_1");
 			expect(metadata.key).toBe(testFileName);
-			expect(metadata.currentDownloads).toBe(0);
+			expect(metadata.downloads).toBe(0);
 		});
 	});
 
@@ -219,20 +210,18 @@ describe("Share Links Endpoints", () => {
 			);
 		});
 
-		it.skip("should increment download counter on access", async () => {
+		it("should increment download counter on access", async () => {
 			const request = new Request(`http://localhost/share/${shareId}`, {
 				method: "GET",
 			});
 
-			await app.fetch(request, env, createExecutionContext());
-			await app.fetch(request, env, createExecutionContext());
+			for (let i = 0; i < 2; i++)
+				await (await app.fetch(request, env, createExecutionContext())).text();
 
 			// Check download counter
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${shareId}.json`,
-			);
-			const metadata = JSON.parse((await shareMetadata?.text()) || "{}");
-			expect(metadata.currentDownloads).toBe(2);
+			const shareMetadata = await findShare(env.DB, shareId);
+			const metadata = shareMetadata as Share;
+			expect(metadata.downloads).toBe(2);
 		});
 
 		it("should return 404 for non-existent share", async () => {
@@ -269,7 +258,7 @@ describe("Share Links Endpoints", () => {
 			expect(accessResponse.status).toBe(410);
 		});
 
-		it.skip("should enforce download limits", async () => {
+		it("should enforce download limits", async () => {
 			// Create share with max 2 downloads
 			const encodedKey = btoa(testFileName);
 			const request = createTestRequest(
@@ -313,6 +302,7 @@ describe("Share Links Endpoints", () => {
 			expect(response1.status).toBe(200);
 			expect(response2.status).toBe(200);
 			expect(response3.status).toBe(403); // Limit reached
+			await Promise.all([response1.text(), response2.text()]);
 		});
 
 		it("should require password for protected shares", async () => {
@@ -362,7 +352,7 @@ describe("Share Links Endpoints", () => {
 				createExecutionContext(),
 			);
 			expect(correctPasswordResponse.status).toBe(200);
-            await correctPasswordResponse.text();
+			await correctPasswordResponse.text();
 		});
 	});
 
@@ -514,9 +504,7 @@ describe("Share Links Endpoints", () => {
 			expect(body.success).toBe(true);
 
 			// Verify share metadata was deleted
-			const shareMetadata = await MY_TEST_BUCKET_1.get(
-				`.r2-explorer/sharable-links/${shareId}.json`,
-			);
+			const shareMetadata = await findShare(env.DB, shareId);
 			expect(shareMetadata).toBeNull();
 		});
 

@@ -1,16 +1,17 @@
-import { searchFiles } from "./modules/buckets/search";
-export { indexBucket } from "./modules/buckets/search";
 import { cloudflareAccess } from "@hono/cloudflare-access";
 import {
 	type OpenAPIObjectConfigV31,
 	extendZodWithOpenApi,
 	fromHono,
 } from "chanfana";
-import { type ExecutionContext, Hono } from "hono";
+import { type ExecutionContext, Hono, type MiddlewareHandler } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
+import { timingSafeEqual } from "hono/utils/buffer";
 import { z } from "zod";
+import { configProblem, retentionDays } from "./foundation/config";
+import { migrate } from "./foundation/database";
 import { readOnlyMiddleware } from "./foundation/middlewares/readonly";
 import { settings } from "./foundation/settings";
 import { CopyObject } from "./modules/buckets/copyObject";
@@ -30,23 +31,25 @@ import { CreateUpload } from "./modules/buckets/multipart/createUpload";
 import { PartUpload } from "./modules/buckets/multipart/partUpload";
 import { PutMetadata } from "./modules/buckets/putMetadata";
 import { PutObject } from "./modules/buckets/putObject";
-import { trash } from "./modules/buckets/transfer";
+import { indexBucket, searchFiles } from "./modules/buckets/search";
+import { purgeTrash, trash } from "./modules/buckets/transfer";
 import { dashboardIndex, dashboardRedirect } from "./modules/dashboard";
-import { receiveEmail } from "./modules/emails/receiveEmail";
-import { SendEmail } from "./modules/emails/sendEmail";
+import { registerNotes } from "./modules/notes/index";
+import { registerPhotos, scanPhotos } from "./modules/photos/index";
 import { GetInfo } from "./modules/server/getInfo";
+import { isBucket } from "./modules/shares";
 import type {
 	AppContext,
 	AppEnv,
 	AppVariables,
-	BasicAuthType,
+	ConfigInput,
 	R2ExplorerConfig,
 } from "./types";
 
-export function R2Explorer(config?: R2ExplorerConfig) {
+export type { ConfigInput, R2ExplorerConfig } from "./types";
+
+function createApp(config: R2ExplorerConfig) {
 	extendZodWithOpenApi(z);
-	config = config || {};
-	if (config.readonly !== false) config.readonly = true;
 
 	const openapiSchema: OpenAPIObjectConfigV31 = {
 		openapi: "3.1.0",
@@ -56,7 +59,7 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 		},
 	};
 
-	if (config.basicAuth) {
+	if (config.auth?.users) {
 		openapiSchema["security"] = [
 			{
 				basicAuth: [],
@@ -76,6 +79,18 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 		generateOperationIds: false,
 	});
 
+	let ready: Promise<void> | undefined;
+	const prepare: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next) => {
+		ready ??= migrate(c.env.DB);
+		try {
+			await ready;
+		} catch (error) {
+			ready = undefined;
+			throw error;
+		}
+		await next();
+	};
+
 	if (config.cors === true) {
 		app.use("/api/*", cors());
 	}
@@ -87,16 +102,9 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 	const publicRead = config.permissions?.some(
 		(g) => g.public && g.role === "reader",
 	);
-	if (
-		config.permissions &&
-		config.cfAccessTeamName &&
-		(!config.cfAccessAudience || config.basicAuth)
-	)
-		throw new Error(
-			"Use one identity provider and set cfAccessAudience for Access grants",
-		);
-	if (config.cfAccessTeamName) {
-		const verify = cloudflareAccess(config.cfAccessTeamName);
+	const access = config.auth?.access;
+	if (access) {
+		const verify = cloudflareAccess(access.team);
 		app.use("/api/*", async (c, next) => {
 			if (
 				publicRead &&
@@ -107,12 +115,11 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 			return verify(c, async () => {
 				const payload = c.get("accessPayload");
 				if (
-					config.cfAccessAudience &&
-					(!Array.isArray(payload.aud) ||
-						!payload.aud.includes(config.cfAccessAudience) ||
-						!Number.isFinite(payload.exp) ||
-						payload.nbf > Date.now() / 1000 ||
-						!payload.email)
+					!Array.isArray(payload.aud) ||
+					!payload.aud.includes(access.audience) ||
+					!Number.isFinite(payload.exp) ||
+					payload.nbf > Date.now() / 1000 ||
+					!payload.email
 				)
 					throw new HTTPException(401, { message: "Invalid Access identity" });
 				c.set("authentication_type", "cloudflare-access");
@@ -122,28 +129,25 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 		});
 	}
 
-	if (config.basicAuth) {
+	if (config.auth?.users) {
+		const users = [config.auth.users].flat();
 		openapi.registry.registerComponent("securitySchemes", "basicAuth", {
 			type: "http",
 			scheme: "basic",
 		});
 		const verify = basicAuth({
 			invalidUserMessage: "Authentication error: Basic Auth required",
-			verifyUser: (username, password, c: AppContext) => {
-				const users = (
-					Array.isArray(c.get("config").basicAuth)
-						? c.get("config").basicAuth
-						: [c.get("config").basicAuth]
-				) as BasicAuthType[];
-
+			verifyUser: async (username, password, c: AppContext) => {
 				for (const user of users) {
-					if (user.username === username && user.password === password) {
+					if (
+						user.username === username &&
+						(await timingSafeEqual(user.password, password))
+					) {
 						c.set("authentication_type", "basic-auth");
 						c.set("authentication_username", username);
 						return true;
 					}
 				}
-
 				return false;
 			},
 		});
@@ -160,10 +164,25 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 			)
 				return c.text("Authentication required", 401);
 			await next();
-			c.header("Cache-Control", "private, no-store");
+			if (!c.res.headers.get("Cache-Control")?.startsWith("private"))
+				c.header("Cache-Control", "private, no-store");
 		});
 	}
+	// Only after the request is authorized
+	app.use("/api/*", prepare);
+	app.use("/share/*", prepare);
+	app.use("/api/buckets/:bucket/*", async (c, next) => {
+		const name = c.req.param("bucket");
+		if (!isBucket(c.env[name]))
+			throw new HTTPException(500, {
+				message: `Bucket binding not found: ${name}`,
+			});
+		await next();
+	});
+
 	openapi.get("/api/server/config", GetInfo);
+	if (config.apps?.notes !== false) registerNotes(app);
+	if (config.apps?.photos !== false) registerPhotos(app);
 	app.get("/api/buckets/:bucket/search/files", searchFiles);
 	app.get("/api/buckets/:bucket/trash", trash);
 	app.post("/api/buckets/:bucket/trash", trash);
@@ -190,8 +209,6 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 	openapi.get("/api/buckets/:bucket/:key", GetObject);
 	openapi.post("/api/buckets/:bucket/:key", PutMetadata);
 
-	openapi.post("/api/emails/send", SendEmail);
-
 	// Public share access (no authentication required)
 	openapi.get("/share/:shareId", GetShareLink);
 	app.post("/share/:shareId", postShare);
@@ -208,17 +225,82 @@ export function R2Explorer(config?: R2ExplorerConfig) {
 		Response.json({ msg: "404, not found!" }, { status: 404 }),
 	);
 
+	return app;
+}
+
+type App = { app?: ReturnType<typeof createApp>; config: R2ExplorerConfig };
+
+export function R2Explorer(input: ConfigInput = {}) {
+	const apps = new WeakMap<object, App>();
+
+	function load(env: AppEnv): App & { problem: string | null } {
+		let entry = apps.get(env);
+		if (!entry) {
+			const source = typeof input === "function" ? input(env) : input;
+			const config = {
+				...source,
+				readonly: source.readonly !== false,
+				recycleBin: source.recycleBin ?? true,
+			};
+			const problem = configProblem(config, env);
+			if (problem) {
+				console.error(`[r2-explorer] ${problem}`);
+				return { config, problem };
+			}
+			entry = { config, app: createApp(config) };
+			apps.set(env, entry);
+		}
+		return { ...entry, problem: null };
+	}
+
 	return {
-		// TODO: improve event type
-		async email(
-			event: { raw: unknown; rawSize: unknown },
-			env: AppEnv,
-			context: ExecutionContext,
-		) {
-			await receiveEmail(event, env, context, config);
-		},
 		async fetch(request: Request, env: unknown, context: ExecutionContext) {
+			const { app, problem } = load(env as AppEnv);
+			if (
+				problem !== null &&
+				/^\/(api|share)(\/|$)/.test(new URL(request.url).pathname)
+			)
+				return Response.json(
+					{ code: "setup_required", message: problem },
+					{ status: 503, headers: { "Cache-Control": "no-store" } },
+				);
+			if (!app)
+				return (
+					(env as AppEnv).ASSETS?.fetch(request) ??
+					new Response(problem, { status: 503 })
+				);
 			return app.fetch(request, env as AppEnv, context);
+		},
+
+		/** Cleans the recycle bin, looks for new photos and refreshes the index. */
+		async scheduled(_event: unknown, env: unknown) {
+			const { config, problem } = load(env as AppEnv);
+			if (problem !== null) return;
+			const db = (env as AppEnv).DB;
+			await migrate(db);
+			for (const [name, bucket] of Object.entries(env as AppEnv)) {
+				if (!isBucket(bucket)) continue;
+				try {
+					if (config.recycleBin) {
+						let cursor: string | null | undefined;
+						for (let i = 0; i < 100 && cursor !== null; i++)
+							cursor = await purgeTrash(
+								db,
+								bucket,
+								name,
+								retentionDays(config),
+								cursor,
+							);
+					}
+					if (config.searchIndex)
+						for (let i = 0; i < 10; i++)
+							if (!(await indexBucket(db, bucket, name))) break;
+					if (config.apps?.photos !== false)
+						await scanPhotos(db, bucket, name, config);
+				} catch (error) {
+					console.error(`[r2-explorer] Maintenance of ${name} failed`, error);
+				}
+			}
 		},
 	};
 }

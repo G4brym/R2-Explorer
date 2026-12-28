@@ -5,18 +5,20 @@ import type { R2ExplorerConfig } from "../../src/types";
  * Creates an instance of the R2Explorer application for testing.
  *
  * @param config - Optional configuration to override defaults.
- * @returns The R2Explorer app instance (fetch and email handlers).
+ * @returns The R2Explorer app instance.
  */
 export function createTestApp(config?: Partial<R2ExplorerConfig>) {
 	const defaultConfig: R2ExplorerConfig = {
 		readonly: false, // Default to mutable for most tests, can be overridden
 		cors: true, // Enable CORS for testing API endpoints
-		// basicAuth: undefined, // Default to no basic auth
-		// cfAccessTeamName: undefined, // Default to no CF Access
-		// Other default configurations can be added here
+		recycleBin: false,
 	};
 
-	return R2Explorer({ ...defaultConfig, ...config });
+	return R2Explorer({
+		...defaultConfig,
+		...(config?.auth ? {} : { public: true }),
+		...config,
+	});
 }
 
 /**
@@ -37,7 +39,9 @@ export function createTestRequest(
 	let bodyInit: BodyInit | undefined = undefined;
 	const reqHeaders = new Headers(headers);
 
-	if (body) {
+	if (body instanceof Uint8Array) {
+		bodyInit = body;
+	} else if (body) {
 		// If Content-Type is application/json, always stringify if body is an object.
 		if (
 			reqHeaders.get("Content-Type") === "application/json" &&

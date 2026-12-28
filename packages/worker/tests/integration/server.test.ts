@@ -7,7 +7,7 @@ describe("Server Endpoints", () => {
 	it("GET /api/server/config should return server information", async () => {
 		const appConfig = {
 			readonly: true,
-			customSetting: "testValue", // Example of a custom config value
+			customSetting: "testValue",
 		};
 		const app = createTestApp(appConfig);
 		const request = createTestRequest("/api/server/config");
@@ -21,8 +21,8 @@ describe("Server Endpoints", () => {
 
 		expect(body.version).toBe(settings.version);
 		expect(body.config.readonly).toBe(true);
-		expect(body.config.customSetting).toBe("testValue");
-		expect(body.config.basicAuth).toBeUndefined(); // Ensure basicAuth credentials are not exposed
+		expect(body.config.customSetting).toBeUndefined(); // Only known settings are exposed
+		expect(body.config.auth).toBeUndefined(); // Ensure basicAuth credentials are not exposed
 		expect(body.auth).toBeUndefined(); // No auth by default in this test
 
 		expect(body.buckets).toBeInstanceOf(Array);
@@ -44,7 +44,7 @@ describe("Server Endpoints", () => {
 
 	it("GET /api/server/config should return auth info if authenticated via basic auth", async () => {
 		const appConfig = {
-			basicAuth: { username: "testuser", password: "testpassword" },
+			auth: { users: { username: "testuser", password: "testpassword" } },
 		};
 		const app = createTestApp(appConfig);
 

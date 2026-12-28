@@ -4,6 +4,18 @@ import { z } from "zod";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 
+/** Single ranges only, anything else is ignored as the HTTP spec allows. */
+function parseRange(header: string, size: number) {
+	const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+	if (!match || (!match[1] && !match[2])) return undefined;
+	const [, first, last] = match;
+	const start = first ? Number(first) : Math.max(0, size - Number(last));
+	const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+	if (first && last && Number(last) < Number(first)) return undefined;
+	if (start >= size || (!first && !Number(last))) return "invalid" as const;
+	return { offset: start, length: end - start + 1 };
+}
+
 export class GetObject extends OpenAPIRoute {
 	schema = {
 		operationId: "get-bucket-object",
@@ -49,7 +61,26 @@ export class GetObject extends OpenAPIRoute {
 		}
 
 		requireKey(c, bucketName, filePath, false);
-		const object = await bucket.get(filePath);
+		const requested = c.req.header("range");
+		let range: { offset: number; length: number } | undefined;
+		if (requested) {
+			const info = await bucket.head(filePath);
+			const parsed = info && parseRange(requested, info.size);
+			if (parsed === "invalid")
+				return new Response(null, {
+					status: 416,
+					headers: { "Content-Range": `bytes */${info?.size}` },
+				});
+			// The file changed since the client got the first part, send it all
+			const known = c.req.header("if-range");
+			if (parsed && (!known || known === info?.httpEtag)) range = parsed;
+		}
+		let object = await bucket.get(filePath, { range });
+		if (range && object && object.size < range.offset + range.length) {
+			// Replaced by a smaller one in the meantime
+			range = undefined;
+			object = await bucket.get(filePath);
+		}
 
 		if (object === null) {
 			return Response.json({ msg: "Object Not Found" }, { status: 404 });
@@ -58,7 +89,13 @@ export class GetObject extends OpenAPIRoute {
 		const headers = new Headers();
 		object.writeHttpMetadata(headers);
 		headers.set("etag", object.httpEtag);
-		headers.set("content-length", object.size.toString());
+		headers.set("accept-ranges", "bytes");
+		headers.set("content-length", String(range?.length ?? object.size));
+		if (range)
+			headers.set(
+				"content-range",
+				`bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`,
+			);
 
 		const fileName = filePath.split("/").pop() || "download";
 		const asciiFileName = fileName
@@ -70,6 +107,7 @@ export class GetObject extends OpenAPIRoute {
 		);
 
 		return new Response(object.body, {
+			status: range ? 206 : 200,
 			headers,
 		});
 	}

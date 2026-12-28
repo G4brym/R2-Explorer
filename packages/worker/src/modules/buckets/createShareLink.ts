@@ -1,8 +1,10 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { hashPassword } from "../../foundation/passwords";
 import { requireAdmin } from "../../foundation/permissions";
-import type { AppContext, ShareMetadata } from "../../types";
+import type { AppContext } from "../../types";
+import { insertShare, openShare } from "../shares";
 
 export class CreateShareLink extends OpenAPIRoute {
 	schema = {
@@ -83,71 +85,54 @@ export class CreateShareLink extends OpenAPIRoute {
 			});
 		}
 
+		const db = c.env.DB;
 		const editing = data.body.shareId;
 		const shareId = editing ?? crypto.randomUUID().replaceAll("-", "");
-		const prior = editing
-			? await bucket.get(`.r2-explorer/sharable-links/${shareId}.json`)
-			: null;
-		const previous = await prior?.json<ShareMetadata>();
-		if (editing && previous?.key !== key) return c.notFound();
-		// Hash password if provided
-		let passwordHash =
-			data.body.password === undefined ? previous?.passwordHash : undefined;
-		if (data.body.password) {
-			const encoder = new TextEncoder();
-			const passwordData = encoder.encode(data.body.password);
-			const hashBuffer = await crypto.subtle.digest("SHA-256", passwordData);
-			passwordHash = Array.from(new Uint8Array(hashBuffer))
-				.map((b) => b.toString(16).padStart(2, "0"))
-				.join("");
-		}
-
-		// Calculate expiration timestamp
+		const previous = editing ? await openShare(c, shareId) : null;
+		if (editing && (previous?.key !== key || previous.bucket !== bucketName))
+			return c.notFound();
+		// An empty password removes it
+		const passwordHash = data.body.password
+			? await hashPassword(data.body.password)
+			: data.body.password === undefined
+				? (previous?.password_hash ?? null)
+				: null;
 		const expiresAt =
 			editing && data.body.expiresIn === undefined
-				? previous?.expiresAt
+				? previous?.expires_at
 				: data.body.expiresIn
 					? Date.now() + data.body.expiresIn * 1000
-					: undefined;
+					: null;
+		const maxDownloads = data.body.maxDownloads ?? previous?.max_downloads ?? 0;
 
-		// Create share metadata
-		const shareMetadata: ShareMetadata = {
-			bucket: bucketName,
-			key: key,
-			expiresAt: expiresAt,
-			passwordHash: passwordHash,
-			maxDownloads: data.body.maxDownloads ?? previous?.maxDownloads,
-			currentDownloads: previous?.currentDownloads ?? 0,
-			createdBy:
-				previous?.createdBy ??
-				(c.get("authentication_username") || "anonymous"),
-			createdAt: previous?.createdAt ?? Date.now(),
-		};
+		if (previous) {
+			const { meta } = await db
+				.prepare(
+					"UPDATE shares SET expires_at=?,password_hash=?,max_downloads=? WHERE id=?",
+				)
+				.bind(expiresAt, passwordHash, maxDownloads, shareId)
+				.run();
+			if (!meta.changes) return c.notFound();
+		} else
+			await insertShare(db, {
+				id: shareId,
+				bucket: bucketName,
+				key,
+				expires_at: expiresAt,
+				password_hash: passwordHash,
+				max_downloads: maxDownloads,
+				downloads: 0,
+				created_by: c.get("authentication_username") || "anonymous",
+				created_at: Date.now(),
+			}).run();
 
-		// Store share metadata in R2
-		const saved = await bucket.put(
-			`.r2-explorer/sharable-links/${shareId}.json`,
-			JSON.stringify(shareMetadata),
-			{
-				onlyIf: prior
-					? { etagMatches: prior.etag }
-					: new Headers({ "If-None-Match": "*" }),
-				httpMetadata: { contentType: "application/json" },
-				customMetadata: {
-					targetBucket: bucketName,
-					targetKey: key,
-				},
-			},
-		);
-
-		if (!saved) return c.text("Share changed. Reload and retry.", 409);
 		// Construct share URL
 		const shareUrl = `${new URL(c.req.url).origin}/share/${shareId}`;
 
 		return c.json({
 			shareId,
 			shareUrl,
-			expiresAt,
+			expiresAt: expiresAt ?? undefined,
 		});
 	}
 }

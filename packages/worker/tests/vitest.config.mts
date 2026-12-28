@@ -14,7 +14,7 @@ export default defineWorkersConfig({
 					compatibilityDate: "2024-11-06", // Or your project's compatibility date
 					compatibilityFlags: ["nodejs_compat"], // Add any necessary flags
 					r2Persist: false,
-                    d1Databases: ["EXPLORER_INDEX"],
+                    d1Databases: ["DB"],
 					isolatedStorage: true,
 					r2Buckets: {
 						MY_TEST_BUCKET_1: "MY_TEST_BUCKET_1",

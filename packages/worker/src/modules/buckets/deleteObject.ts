@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { photoMoved, photosDeleted } from "../photos/index";
 import { moveToTrash } from "./transfer";
 
 export class DeleteObject extends OpenAPIRoute {
@@ -44,12 +45,16 @@ export class DeleteObject extends OpenAPIRoute {
 		requireKey(c, bucketName, key);
 		if (c.get("config").recycleBin && !key.startsWith(".r2-explorer/")) {
 			try {
-				await moveToTrash(bucket, key);
+				const { key: entry } = await moveToTrash(bucket, key);
+				await photoMoved(c.env.DB, bucketName, key, entry);
 			} catch (error) {
 				if (!(error instanceof HTTPException && error.status === 404))
 					throw error;
 			}
-		} else await bucket.delete(key);
+		} else {
+			await bucket.delete(key);
+			await photosDeleted(c.env.DB, bucket, bucketName, [key]);
+		}
 
 		return { success: true };
 	}

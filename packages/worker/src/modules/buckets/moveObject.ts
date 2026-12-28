@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { photoMoved } from "../photos/index";
 import { transfer } from "./transfer";
 
 export class MoveObject extends OpenAPIRoute {
@@ -45,6 +46,14 @@ export class MoveObject extends OpenAPIRoute {
 
 		requireKey(c, bucketName, oldKey);
 		requireKey(c, bucketName, newKey);
-		return transfer(bucket, oldKey, newKey, true, data.body.replace);
+		const moved = await transfer(
+			bucket,
+			oldKey,
+			newKey,
+			true,
+			data.body.replace,
+		);
+		await photoMoved(c.env.DB, bucketName, oldKey, newKey);
+		return moved;
 	}
 }

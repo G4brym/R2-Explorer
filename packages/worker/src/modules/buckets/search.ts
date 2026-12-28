@@ -7,14 +7,6 @@ export async function indexBucket(
 	bucket: R2Bucket,
 	name: string,
 ) {
-	await db.batch([
-		db.prepare(
-			"CREATE TABLE IF NOT EXISTS explorer_files(bucket TEXT,key TEXT,folded TEXT,size INTEGER,uploaded INTEGER,cycle TEXT,PRIMARY KEY(bucket,key))",
-		),
-		db.prepare(
-			"CREATE TABLE IF NOT EXISTS explorer_cursors(bucket TEXT PRIMARY KEY,cursor TEXT,cycle TEXT)",
-		),
-	]);
 	const state = await db
 		.prepare("SELECT cursor,cycle FROM explorer_cursors WHERE bucket=?")
 		.bind(name)
@@ -78,7 +70,7 @@ export async function searchFiles(c: AppContext) {
 	if (![lo, hi, from, until].every(Number.isFinite) || lo > hi || from > until)
 		return c.text("Invalid filters", 400);
 	if (c.get("config").searchIndex && admin(c, name)) {
-		const db = c.env.EXPLORER_INDEX as unknown as D1Database;
+		const db = c.env.DB;
 		const { results } = await db
 			.prepare(
 				`SELECT key,size,uploaded FROM explorer_files WHERE bucket=? AND key>? AND substr(key,1,length(?))=? AND (? OR instr(substr(key,length(?)+1),'/')=0) AND instr(folded,?)>0 AND (?='' OR substr(folded,-length(?))=?) AND size BETWEEN ? AND ? AND uploaded BETWEEN ? AND ? ORDER BY key LIMIT 101`,

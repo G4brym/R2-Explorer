@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { legacyKey, openShare } from "../shares";
 
 export class DeleteShareLink extends OpenAPIRoute {
 	schema = {
@@ -42,19 +43,22 @@ export class DeleteShareLink extends OpenAPIRoute {
 			});
 		}
 
-		const shareId = data.params.shareId;
-		const shareKey = `.r2-explorer/sharable-links/${shareId}.json`;
-
-		// Verify the share exists before deleting
-		const shareExists = await bucket.head(shareKey);
-		if (!shareExists) {
+		const { shareId } = data.params;
+		const share = await openShare(c, shareId);
+		if (share?.bucket !== bucketName) {
 			throw new HTTPException(404, {
 				message: `Share link not found: ${shareId}`,
 			});
 		}
 
-		// Delete the share metadata
-		await bucket.delete(shareKey);
+		// The old file goes first, or the link could be imported again
+		await bucket.delete(legacyKey(shareId));
+		await c.env.DB.batch([
+			c.env.DB.prepare("DELETE FROM shares WHERE id=?").bind(shareId),
+			c.env.DB.prepare("DELETE FROM share_attempts WHERE share=?").bind(
+				shareId,
+			),
+		]);
 
 		return c.json({ success: true });
 	}

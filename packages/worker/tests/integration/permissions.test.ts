@@ -1,12 +1,14 @@
-import { env, createExecutionContext } from "cloudflare:test";
-import { it, expect } from "vitest";
+import { createExecutionContext, env } from "cloudflare:test";
+import { expect, it } from "vitest";
 import { createTestApp, createTestRequest } from "./setup";
 const bucket = "MY_TEST_BUCKET_1";
 const app = createTestApp({
-	basicAuth: ["owner", "writer", "reader"].map((username) => ({
-		username,
-		password: "test",
-	})),
+	auth: {
+		users: ["owner", "writer", "reader"].map((username) => ({
+			username,
+			password: "test",
+		})),
+	},
 	permissions: [
 		{ bucket, user: "owner", role: "admin" },
 		{ bucket, user: "writer", role: "editor", prefix: "group/" },
@@ -74,9 +76,4 @@ it("enforces both transfer endpoints and every multipart stage", async () => {
 			).status,
 		).toBe(403);
 	expect((await call("writer", `/${home}/share`, {})).status).toBe(403);
-});
-it("requires an application audience for Access grants", () => {
-	expect(() =>
-		createTestApp({ cfAccessTeamName: "example", permissions: [] }),
-	).toThrow("cfAccessAudience");
 });

@@ -9,3 +9,7 @@ binding = 'teste'
 bucket_name = 'teste'
 preview_bucket_name = 'teste'
 
+[[d1_databases]]
+binding = "DB"
+database_name = "r2-explorer"
+database_id = "local"

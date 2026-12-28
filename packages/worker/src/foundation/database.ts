@@ -1,0 +1,34 @@
+// Statements run once, in order. Only append to this list.
+const migrations = [
+	[
+		"CREATE TABLE IF NOT EXISTS explorer_files(bucket TEXT,key TEXT,folded TEXT,size INTEGER,uploaded INTEGER,cycle TEXT,PRIMARY KEY(bucket,key))",
+		"CREATE TABLE IF NOT EXISTS explorer_cursors(bucket TEXT PRIMARY KEY,cursor TEXT,cycle TEXT)",
+		"CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,key TEXT NOT NULL,expires_at INTEGER,password_hash TEXT,max_downloads INTEGER NOT NULL DEFAULT 0,downloads INTEGER NOT NULL DEFAULT 0,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)",
+		"CREATE INDEX IF NOT EXISTS shares_by_bucket ON shares(bucket,created_at,id)",
+		"CREATE TABLE IF NOT EXISTS share_attempts(share TEXT,ip TEXT,count INTEGER NOT NULL,reset_at INTEGER NOT NULL,PRIMARY KEY(share,ip))",
+		"CREATE TABLE IF NOT EXISTS notes(bucket TEXT,key TEXT,etag TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,folded TEXT NOT NULL,tags TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(bucket,key))",
+		"CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,key TEXT NOT NULL,etag TEXT NOT NULL,size INTEGER NOT NULL,video INTEGER NOT NULL,taken INTEGER NOT NULL,width INTEGER,height INTEGER,orientation INTEGER NOT NULL DEFAULT 1,thumb INTEGER NOT NULL DEFAULT 0,cycle TEXT,UNIQUE(bucket,key))",
+		"CREATE INDEX IF NOT EXISTS photos_by_date ON photos(bucket,taken,id)",
+		"CREATE TABLE IF NOT EXISTS photo_folders(bucket TEXT,folder TEXT,PRIMARY KEY(bucket,folder))",
+		"CREATE TABLE IF NOT EXISTS photo_favorites(photo TEXT,user TEXT,PRIMARY KEY(photo,user))",
+		"CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY,bucket TEXT NOT NULL,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS album_photos(album TEXT,photo TEXT,added INTEGER NOT NULL,PRIMARY KEY(album,photo))",
+	],
+];
+
+export async function migrate(db: D1Database) {
+	const read = () =>
+		db
+			.prepare("SELECT value FROM explorer_meta WHERE name='schema'")
+			.first<{ value: string }>();
+	const row = await read().catch(() => null);
+	for (let i = Number(row?.value ?? 0); i < migrations.length; i++)
+		// A batch is a transaction, a failed migration leaves nothing behind
+		await db.batch(
+			[
+				"CREATE TABLE IF NOT EXISTS explorer_meta(name TEXT PRIMARY KEY,value TEXT)",
+				...migrations[i],
+				`INSERT OR REPLACE INTO explorer_meta VALUES('schema','${i + 1}')`,
+			].map((sql) => db.prepare(sql)),
+		);
+}
