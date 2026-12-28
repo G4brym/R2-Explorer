@@ -1,6 +1,5 @@
 import MainLayout from "layouts/MainLayout.vue";
 import HomePage from "pages/HomePage.vue";
-import EmailFolderPage from "pages/email/EmailFolderPage.vue";
 import FilesFolderPage from "pages/files/FilesFolderPage.vue";
 
 const routes = [
@@ -41,19 +40,19 @@ const routes = [
 			},
 
 			{
-				path: "/:bucket/email",
-				name: "email-home",
-				component: EmailFolderPage,
+				path: "/:bucket/notes",
+				name: "notes-home",
+				component: () => import("pages/notes/NotesPage.vue"),
 			},
 			{
-				path: "/:bucket/email/:folder",
-				name: "email-folder",
-				component: EmailFolderPage,
+				path: "/:bucket/notes/:note",
+				name: "notes-file",
+				component: () => import("pages/notes/NotesPage.vue"),
 			},
 			{
-				path: "/:bucket/email/:folder/:file",
-				name: "email-file",
-				component: () => import("pages/email/EmailFilePage.vue"),
+				path: "/:bucket/photos",
+				name: "photos-home",
+				component: () => import("pages/photos/PhotosPage.vue"),
 			},
 
 			// backwards compatibility

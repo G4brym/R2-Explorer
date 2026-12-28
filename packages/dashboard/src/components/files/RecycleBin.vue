@@ -1,10 +1,11 @@
 <template>
   <button @click="load()"><Trash2/>Recycle bin</button>
   <UiModal v-model="open"><article class="card" style="width:600px;max-width:95vw">
-    <section class="section text-h6">Recycle bin</section>
+    <section class="section"><h2>Recycle bin</h2><p class="muted">Old files are deleted automatically when maintenance is scheduled.</p></section>
+    <p v-if="!items.length" class="section muted">The recycle bin is empty</p>
     <div class="items" separator>
       <div class="list-item" v-for="item in items" :key="item.id"><span style="overflow-wrap:anywhere">{{item.key}}<span class="item-label">{{new Date(item.deleted).toLocaleString()}}</span></span>
-        <span><UiAction flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /></span></div>
+        <span><UiAction flat color="primary" label="Restore" :disable="busy" @click="restore(item)" /><UiAction color="red" label="Delete forever" :disable="busy" @click="purge(item)" /></span></div>
     </div>
     <footer class="actions"><UiAction v-if="cursor" flat label="More" @click="load(cursor)" :disable="busy"/><span class="grow"/><UiAction flat label="Close" data-dismiss/></footer>
   </article></UiModal>
@@ -34,6 +35,22 @@ async function load(next) {
 	} finally {
 		busy.value = false;
 	}
+}
+function purge({ id, key }) {
+	q.dialog({
+		title: "Delete forever",
+		message: `"${key}" can't be recovered after this.`,
+	}).onOk(async () => {
+		busy.value = true;
+		try {
+			await api.post(url, { id, purge: true });
+			items.value = items.value.filter((i) => i.id !== id);
+		} catch {
+			q.notify({ type: "negative", message: "Delete failed" });
+		} finally {
+			busy.value = false;
+		}
+	});
 }
 async function restore({ id }) {
 	busy.value = true;

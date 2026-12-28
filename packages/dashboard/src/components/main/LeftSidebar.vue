@@ -2,7 +2,8 @@
   <div class="sidebar-content">
     <div class="side-heading">Workspace</div>
     <button class="create-btn" v-if="mainStore.canWrite(selectedBucket,folder) && selectedApp==='files'" @click="creating=!creating" :aria-expanded="creating"><Plus/>New<ChevronDown class="ml-auto"/></button>
-    <div v-else-if="!mainStore.canWrite(selectedBucket,folder)" class="read-only"><LockKeyhole/>Read only</div>
+    <button class="create-btn" v-else-if="mainStore.canWrite(selectedBucket,folder)" @click="$bus.emit(selectedApp==='notes'?'newNote':'uploadPhotos');$emit('navigate')"><Plus/>{{selectedApp==='notes'?'New note':'Upload photos'}}</button>
+    <div v-else class="read-only"><LockKeyhole/>Read only</div>
     <div v-if="creating" class="menu create-menu" @click="creating=false" @keydown.esc="creating=false">
       <button @click="$refs.createFile.open()"><FilePlus/>New File</button><button @click="$refs.createFolder.open()"><FolderPlus/>New Folder</button>
       <hr/><button @click="$bus.emit('openFilesUploader')"><Upload/>Upload Files</button><button @click="$bus.emit('openFoldersUploader')"><FolderUp/>Upload Folders</button>
@@ -10,9 +11,10 @@
     <nav @click="$emit('navigate')">
       <button :class="{current:selectedApp==='files'&&!$route.query.view}" @click="gotoFiles"><Files/>Files</button>
       <button v-for="item in views" :key="item.name" :class="{current:$route.query.view===item.name}" @click="changeApp('files',item.name)"><component :is="item.icon"/>{{item.label}}</button>
-      <button v-if="mainStore.config.emailRouting!==false" :class="{current:selectedApp==='email'}" @click="gotoEmail"><Mail/>Email</button>
       <RecycleBin v-if="mainStore.config.recycleBin && mainStore.isAdmin(selectedBucket) && !mainStore.apiReadonly" :key="selectedBucket" :bucket="selectedBucket" @restored="$bus.emit('fetchFiles')"/>
     </nav>
+    <template v-if="apps.length"><div class="side-heading">Apps</div>
+    <nav @click="$emit('navigate')"><button v-for="app in apps" :key="app.name" :class="{current:selectedApp===app.name}" @click="changeApp(app.name)"><component :is="app.icon"/>{{app.label}}</button></nav></template>
     <div class="side-heading">Buckets</div>
     <nav @click="$emit('navigate')"><button v-for="bucket in mainStore.buckets" :key="bucket.name" :title="bucket.name" @click="$router.push({name:'files-home',params:{bucket:bucket.name}})"><Database/><span class="truncate">{{bucket.name}}</span><span v-if="selectedBucket===bucket.name" class="dot"/></button></nav>
     <div class="grow"/>
@@ -34,9 +36,10 @@ import {
 	FolderPlus,
 	FolderUp,
 	HardDrive,
+	Images,
 	Info,
 	LockKeyhole,
-	Mail,
+	NotebookPen,
 	Plus,
 	Star,
 	Upload,
@@ -65,7 +68,6 @@ export default defineComponent({
 		FolderUp,
 		Info,
 		LockKeyhole,
-		Mail,
 		Plus,
 		Upload,
 		RecycleBin,
@@ -118,9 +120,6 @@ export default defineComponent({
 			this.infoPopup = true;
 			this.checkUpdates();
 		},
-		gotoEmail: function () {
-			if (this.selectedApp !== "email") this.changeApp("email");
-		},
 		gotoFiles: function () {
 			this.changeApp("files");
 		},
@@ -151,6 +150,13 @@ export default defineComponent({
 		},
 	},
 	computed: {
+		apps() {
+			const { notes, photos } = this.mainStore.config.apps ?? {};
+			return [
+				photos && { label: "Photos", name: "photos", icon: Images },
+				notes && { label: "Notes", name: "notes", icon: NotebookPen },
+			].filter(Boolean);
+		},
 		folder() {
 			const path = this.$route.params.folder;
 			return this.selectedApp === "files" && path && path !== ROOT_FOLDER

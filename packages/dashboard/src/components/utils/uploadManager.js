@@ -39,6 +39,13 @@ export function setOnIdle(callback) {
 	onIdle = callback;
 }
 
+const listeners = new Set();
+/** Called with { bucket, key, file } after each file. Returns the way to stop. */
+export function onUploaded(callback) {
+	listeners.add(callback);
+	return () => listeners.delete(callback);
+}
+
 // ---------- Persistence: one localStorage entry per upload, so that tabs don't
 // overwrite each other. Only metadata is stored, never file contents.
 
@@ -399,7 +406,9 @@ async function run(item) {
 				? transferMultipart(item, controller.signal)
 				: transferSingle(item, controller.signal),
 		);
+		const { bucket, key, file } = item;
 		removeItem(item);
+		for (const listener of listeners) listener({ bucket, key, file });
 		return true;
 	} catch (e) {
 		// Bytes of the interrupted part have to be sent again

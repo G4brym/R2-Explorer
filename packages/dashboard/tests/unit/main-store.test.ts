@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { setActivePinia, createPinia } from "pinia";
-import { useMainStore } from "stores/main-store";
 import { api } from "boot/axios";
+import { createPinia, setActivePinia } from "pinia";
+import { useMainStore } from "stores/main-store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockServerConfig } from "../helpers";
 
 describe("main-store", () => {

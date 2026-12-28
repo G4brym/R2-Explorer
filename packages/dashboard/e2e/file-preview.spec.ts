@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
-import { test, expect } from "@playwright/test";
-import { uploadFile, deleteObject, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 
 test.describe("File preview", () => {
 	const testFiles = {

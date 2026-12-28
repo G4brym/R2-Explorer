@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject } from "./helpers";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 test("protects conflicting names and restores deleted files", async ({
 	page,
 	request,

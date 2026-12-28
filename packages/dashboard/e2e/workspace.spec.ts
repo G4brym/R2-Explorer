@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { BUCKET, createFolder, uploadFile, deleteObject } from "./helpers";
+import { type Page, expect, test } from "@playwright/test";
+import { BUCKET, createFolder, deleteObject, uploadFile } from "./helpers";
 const file = "workspace-example.txt";
 const dest = "workspace-target/";
 const root = `/${BUCKET}/files`;
@@ -173,7 +173,8 @@ for (const width of [320, 390, 768, 1024, 1440])
 		).toBe(true);
 		await page.keyboard.press("Escape");
 		if (width < 800) {
-			await page.locator(".bottom-nav").getByText("storage").click();
+			await button(page, "Menu").click();
+			await page.locator(".sidebar").getByText("Storage").click();
 			await expect(page.getByText("Largest files")).toBeVisible();
 		}
 	});
@@ -260,7 +261,8 @@ test.describe("Touch", () => {
 		await row(page, file).locator(".name-cell").tap();
 		await expect(page.locator(".sheet")).toContainText("Explorer workspace");
 		await page.locator(".sheet button[aria-label=close]").tap();
-		await page.locator(".bottom-nav").getByText("recent").tap();
+		await button(page, "Menu").tap();
+		await page.locator(".sidebar").getByText("Recent").tap();
 		await expect(row(page, file)).toBeVisible();
 		await button(page, "Menu").tap();
 		await expect(page.locator(".sidebar")).toBeVisible();

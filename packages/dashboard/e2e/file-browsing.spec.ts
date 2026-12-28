@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, createFolder, deleteObject, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, createFolder, deleteObject, uploadFile } from "./helpers";
 
 test.describe("File browsing", () => {
 	test("shows breadcrumbs on bucket root", async ({ page }) => {

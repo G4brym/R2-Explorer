@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, deleteObject } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { deleteObject, uploadFile } from "./helpers";
 test("public reader signs in and can write only inside the granted folder", async ({
 	page,
 	request,

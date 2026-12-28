@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject } from "./helpers";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 test("range selection, copy, move and delete", async ({ page, request }) => {
 	const files = ["bulk-a.txt", "bulk-b.txt", "bulk-c.txt"];
 	for (const key of files) await uploadFile(request, key, key);

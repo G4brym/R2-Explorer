@@ -1,13 +1,13 @@
-import { mount, type ComponentMountingOptions } from "@vue/test-utils";
+import { type ComponentMountingOptions, mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
-import { vi } from "vitest";
-import {
-	createRouter,
-	createMemoryHistory,
-	type RouteRecordRaw,
-} from "vue-router";
 import routes from "src/router/routes";
+import { vi } from "vitest";
 import type { Component } from "vue";
+import {
+	type RouteRecordRaw,
+	createMemoryHistory,
+	createRouter,
+} from "vue-router";
 
 /** Create an in-memory router using the real app routes */
 export function createTestRouter(initialRoute = "/") {
@@ -64,7 +64,7 @@ export function mockServerConfig(overrides: Record<string, any> = {}) {
 		config: {
 			readonly: false,
 			showHiddenFiles: false,
-			emailRouting: true,
+			apps: { notes: { folder: "Notes/" }, photos: true },
 			...overrides.config,
 		},
 		auth: { type: "basic", username: "admin", ...overrides.auth },

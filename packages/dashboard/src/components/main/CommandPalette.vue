@@ -24,6 +24,8 @@ const choices = computed(() => {
 	const bucket = String(route.params.bucket);
 	const folder = String(route.params.folder || ROOT_FOLDER);
 	const commands = ["Files", "Favorites", "Recent", "Storage", "Info"];
+	if (store.config.apps?.photos) commands.push("Photos");
+	if (store.config.apps?.notes) commands.push("Notes");
 	if (route.name?.toString().startsWith("files-")) {
 		commands.push("Search files", "Toggle grid", "Manage columns");
 		if (store.isAdmin(bucket)) commands.push("Manage shares");
@@ -48,6 +50,13 @@ function execute(label: string) {
 	};
 	if (actions[label]) {
 		requestAnimationFrame(() => bus?.emit(actions[label]));
+		return;
+	}
+	if (label === "Photos" || label === "Notes") {
+		router.push({
+			name: `${label.toLowerCase()}-home`,
+			params: { bucket: route.params.bucket },
+		});
 		return;
 	}
 	router.push({

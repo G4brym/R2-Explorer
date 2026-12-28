@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import {
-	createRouter,
-	createMemoryHistory,
-	type RouteRecordRaw,
-} from "vue-router";
 import routes from "src/router/routes";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	type RouteRecordRaw,
+	createMemoryHistory,
+	createRouter,
+} from "vue-router";
 
 // Stub all heavy components that would trigger side effects
 vi.mock("layouts/MainLayout.vue", () => ({
@@ -16,8 +16,8 @@ vi.mock("pages/HomePage.vue", () => ({
 vi.mock("pages/files/FilesFolderPage.vue", () => ({
 	default: { name: "FilesFolderPage", template: "<div />" },
 }));
-vi.mock("pages/email/EmailFolderPage.vue", () => ({
-	default: { name: "EmailFolderPage", template: "<div />" },
+vi.mock("pages/notes/NotesPage.vue", () => ({
+	default: { name: "NotesPage", template: "<div />" },
 }));
 
 function createTestRouter() {
@@ -68,12 +68,12 @@ describe("routes", () => {
 		expect(router.currentRoute.value.params.file).toBe("image.jpg");
 	});
 
-	it("resolves /:bucket/email to email-home", async () => {
+	it("resolves /:bucket/notes to notes-home", async () => {
 		const router = createTestRouter();
-		await router.push("/my-bucket/email");
+		await router.push("/my-bucket/notes");
 		await router.isReady();
 
-		expect(router.currentRoute.value.name).toBe("email-home");
+		expect(router.currentRoute.value.name).toBe("notes-home");
 		expect(router.currentRoute.value.params.bucket).toBe("my-bucket");
 	});
 

@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
-import { deleteObject, BUCKET } from "./helpers";
-import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject } from "./helpers";
 
 test.describe("File upload", () => {
 	let tmpFile: string;

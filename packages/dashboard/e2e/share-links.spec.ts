@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, deleteObject, cleanupPrefix, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, cleanupPrefix, deleteObject, uploadFile } from "./helpers";
 
 test.describe("Share links", () => {
 	test.beforeAll(async ({ request }) => {

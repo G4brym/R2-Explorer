@@ -130,6 +130,7 @@ import { defineAsyncComponent } from "vue";
 const PdfViewer = defineAsyncComponent(() => import("./PdfViewer.vue"));
 import LogGz from "components/preview/logGz.vue";
 import DOMPurify from "dompurify";
+import { marked } from "marked";
 import {
 	ROOT_FOLDER,
 	apiHandler,
@@ -137,7 +138,6 @@ import {
 	decode,
 } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
-import { parseMarkdown } from "src/parsers/markdown";
 import { useMainStore } from "stores/main-store";
 
 export default {
@@ -352,7 +352,7 @@ export default {
 			this.downloadProgress = 0;
 		},
 		markdownParser(text) {
-			return parseMarkdown(text);
+			return marked.parse(text, { async: false });
 		},
 		csvParser: (text) => {
 			let result = "";

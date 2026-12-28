@@ -8,13 +8,13 @@ export default defineWorkersConfig({
 	test: {
 		poolOptions: {
 			workers: {
-        singleWorker: true,
+				singleWorker: true,
 				wrangler: { configPath: "../dev/wrangler.toml" },
 				miniflare: {
 					compatibilityDate: "2024-11-06", // Or your project's compatibility date
 					compatibilityFlags: ["nodejs_compat"], // Add any necessary flags
 					r2Persist: false,
-                    d1Databases: ["DB"],
+					d1Databases: ["DB"],
 					isolatedStorage: true,
 					r2Buckets: {
 						MY_TEST_BUCKET_1: "MY_TEST_BUCKET_1",

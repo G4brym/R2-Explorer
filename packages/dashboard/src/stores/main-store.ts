@@ -9,8 +9,9 @@ type Bucket = {
 };
 type Settings = {
 	readonly?: boolean;
+	public?: boolean;
 	recycleBin?: boolean;
-	emailRouting?: boolean | { targetBucket: string };
+	apps?: { notes?: false | { folder: string }; photos?: boolean };
 	showHiddenFiles?: boolean;
 };
 type Identity = { username?: string; type?: string };
@@ -33,6 +34,7 @@ export const useMainStore = defineStore("main", {
 		auth: {} as Identity | undefined,
 		config: {} as Settings,
 		version: "",
+		setupProblem: "",
 		showHiddenFiles: false,
 
 		// Frontend data
@@ -101,6 +103,13 @@ export const useMainStore = defineStore("main", {
 				return true;
 			} catch (cause) {
 				const error = cause as AxiosError<string>;
+				const setup = error.response?.data as unknown as
+					| { code?: string; message?: string }
+					| undefined;
+				if (setup?.code === "setup_required") {
+					this.setupProblem = setup.message ?? "Unknown problem";
+					return false;
+				}
 				if (error.response?.status === 302) {
 					// Handle cloudflare access login page
 					const nextUrl = error.response.headers.Location;

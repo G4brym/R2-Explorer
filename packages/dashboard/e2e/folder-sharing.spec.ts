@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject, cleanupPrefix } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, cleanupPrefix, deleteObject, uploadFile } from "./helpers";
 test("shares a virtual folder, edits its limit and counts downloads", async ({
 	page,
 	request,

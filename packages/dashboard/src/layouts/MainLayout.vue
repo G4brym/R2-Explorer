@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { Clock, Files, HardDrive, PanelLeft, Star } from "lucide-vue-next";
+import {
+	Clock,
+	Files,
+	HardDrive,
+	Images,
+	NotebookPen,
+	PanelLeft,
+	Star,
+} from "lucide-vue-next";
 import { useMainStore } from "stores/main-store";
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import CommandPalette from "../components/main/CommandPalette.vue";
 import LeftSidebar from "../components/main/LeftSidebar.vue";
@@ -12,6 +20,28 @@ const router = useRouter();
 const main = useMainStore();
 const leftDrawerOpen = ref(false);
 const commands = ref(false);
+const shortcuts = computed(() => {
+	const { notes, photos } = main.config.apps ?? {};
+	return [
+		{ name: "files", icon: Files },
+		photos && { name: "photos", icon: Images, app: "photos" },
+		notes && { name: "notes", icon: NotebookPen, app: "notes" },
+		{ name: "favorites", icon: Star },
+		!(notes && photos) && { name: "recent", icon: Clock },
+		!notes && !photos && { name: "storage", icon: HardDrive },
+	].filter((item) => !!item);
+});
+const current = computed(() => {
+	const app = route.name?.toString().split("-")[0];
+	return app === "files" ? route.query.view || "files" : app;
+});
+function openShortcut({ name, app }: { name: string; app?: string }) {
+	router.push({
+		name: `${app ?? "files"}-home`,
+		params: { bucket: route.params.bucket },
+		query: app || name === "files" ? {} : { view: name },
+	});
+}
 function windowWidth() {
 	return window.innerWidth;
 }
@@ -42,7 +72,7 @@ onUnmounted(() => document.removeEventListener("keydown", onKey));
   <aside class="sidebar"><LeftSidebar @navigate="leftDrawerOpen=windowWidth()>=800 && leftDrawerOpen"/></aside>
   <main class="content"><router-view/></main>
   <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button v-for="(icon,view) of {files:Files,favorites:Star,recent:Clock,storage:HardDrive}" :key="view" :class="{current:$route.name?.toString().startsWith('files-') && ($route.query.view||'files')===view}" @click="router.push({name:'files-home',params:{bucket:route.params.bucket},query:view==='files'?{}:{view}})"><component :is="icon"/>{{view}}</button>
+    <button v-for="item in shortcuts" :key="item.name" :class="{current:current===item.name}" @click="openShortcut(item)"><component :is="item.icon"/>{{item.name}}</button>
     <button @click="toggleLeftDrawer"><PanelLeft/>Menu</button>
   </nav>
   <CommandPalette v-model="commands"/>

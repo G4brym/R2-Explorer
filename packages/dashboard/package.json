@@ -30,7 +30,8 @@
 		"clsx": "^2.1.1",
 		"tailwind-merge": "^3.4.0",
 		"mitt": "^3.0.1",
-		"@fontsource-variable/inter": "^5.2.8"
+		"@fontsource-variable/inter": "^5.2.8",
+		"marked": "^16.4.1"
 	},
 	"devDependencies": {
 		"@vitejs/plugin-vue": "^6.0.2",

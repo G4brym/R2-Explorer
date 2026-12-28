@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, deleteObject, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 
 test.describe("Metadata", () => {
 	test.beforeEach(async ({ request }) => {
