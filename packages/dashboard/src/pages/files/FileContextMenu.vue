@@ -46,13 +46,8 @@
 </template>
 <script lang="ts">
 import DownloadZip from "components/files/DownloadZip.vue";
-import {
-	ROOT_FOLDER,
-	apiHandler,
-	decode,
-	encode,
-	messageOf,
-} from "src/appUtils";
+import { ROOT_FOLDER, encode, folderOf, messageOf } from "src/appUtils";
+import { saveFile } from "src/lib/download";
 import { feedback } from "src/lib/feedback";
 import { publicLink } from "src/publicLink";
 import type { Row } from "src/types";
@@ -81,13 +76,7 @@ export default defineComponent({
 			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder as string);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 		bucketPublicUrl: function () {
 			const bucket = this.mainStore.buckets.find(
@@ -180,21 +169,7 @@ export default defineComponent({
 		},
 		downloadObject: async function () {
 			try {
-				const response = await apiHandler.downloadFile(
-					this.selectedBucket,
-					this.prop.row.key,
-					{ downloadType: "objectUrl" },
-				);
-
-				const blob = new Blob([response.data]);
-				const url = URL.createObjectURL(blob);
-				const link = document.createElement("a");
-				link.download = this.prop.row.name;
-				link.href = url;
-				document.body.appendChild(link);
-				link.click();
-				document.body.removeChild(link);
-				URL.revokeObjectURL(url);
+				await saveFile(this.selectedBucket, this.prop.row.key);
 			} catch (err) {
 				this.q.notify({
 					message: `Download failed: ${messageOf(err)}`,

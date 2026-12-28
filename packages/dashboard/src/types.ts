@@ -42,6 +42,7 @@ export type Share = {
 	createdAt: number;
 	isExpired: boolean;
 	hasPassword: boolean;
+	missing?: boolean;
 };
 
 export type Events = Record<string, unknown>;

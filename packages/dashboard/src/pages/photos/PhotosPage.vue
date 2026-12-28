@@ -60,7 +60,22 @@ const cursor = ref<string | null>(null);
 const loading = ref(true);
 const loadingMore = ref(false);
 const failed = ref("");
-const opened = ref("");
+/** In the address, so the back button closes the photo. */
+const opened = computed({
+	get: () => String(route.query.photo ?? ""),
+	set(id) {
+		if (id === opened.value) return;
+		const { photo, ...query } = route.query;
+		const target = { query: id ? { ...query, photo: id } : query };
+		if (id && !photo) router.push(target);
+		else if (
+			!id &&
+			window.history.state?.back === router.resolve(target).fullPath
+		)
+			router.back();
+		else router.replace(target);
+	},
+});
 const selection = ref(new Set<string>());
 const libraryOpen = ref(false);
 const pickerOpen = ref(false);
@@ -171,7 +186,6 @@ async function refresh() {
 	failed.value = "";
 	loading.value = true;
 	selection.value = new Set();
-	opened.value = "";
 	const target = bucket.value;
 	try {
 		await Promise.all([loadLibrary(), loadAlbums(), loadPhotos()]);
@@ -536,6 +550,8 @@ function deleteAlbum() {
 let observer: IntersectionObserver | undefined;
 onMounted(async () => {
 	bus?.on("uploadPhotos", openPicker);
+	// Restored from the recycle bin
+	bus?.on("fetchFiles", refresh);
 	observer = new IntersectionObserver(
 		([entry]) => {
 			if (entry.isIntersecting) loadMore();
@@ -552,6 +568,7 @@ watch(end, (element, old) => {
 });
 onBeforeUnmount(() => {
 	bus?.off("uploadPhotos", openPicker);
+	bus?.off("fetchFiles", refresh);
 	observer?.disconnect();
 	stopWatching();
 	stopCreating = true;

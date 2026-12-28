@@ -12,9 +12,16 @@ import {
 	X,
 } from "lucide-vue-next";
 import type { Emitter } from "mitt";
-import { apiHandler, decode, encode, timeSince } from "src/appUtils";
+import {
+	ROOT_FOLDER,
+	apiHandler,
+	decode,
+	encode,
+	messageOf,
+	timeSince,
+} from "src/appUtils";
 import { feedback } from "src/lib/feedback";
-import { renderNote, resolvePath } from "src/lib/markdown";
+import { isNotePath, renderNote, resolvePath } from "src/lib/markdown";
 import { loadOriginal } from "src/lib/photos";
 import { useMainStore } from "stores/main-store";
 import {
@@ -68,9 +75,16 @@ const text = ref("");
 const title = ref("");
 const preview = ref(false);
 const status = ref<"" | "saving" | "error" | "conflict">("");
+const reason = ref("");
 const area = ref<HTMLTextAreaElement>();
 const rendered = ref<HTMLElement>();
 
+const ago = (time: number) => {
+	const age = Date.now() - time;
+	if (age < 60_000) return "Just now";
+	const text = timeSince(new Date(time));
+	return age < 864e5 ? `${text} ago` : text;
+};
 const titleOf = (key: string) =>
 	(key.split("/").pop() ?? "").replace(/\.md$/i, "");
 /** First words of a note, without the Markdown syntax or a repeated title. */
@@ -160,6 +174,7 @@ async function save(): Promise<boolean> {
 		} catch (error) {
 			if (opened.value === note)
 				status.value = statusOf(error) === 409 ? "conflict" : "error";
+			reason.value = statusOf(error) ? messageOf(error) : "";
 			return false;
 		} finally {
 			saving = null;
@@ -283,6 +298,11 @@ async function create(name: string, content = "") {
 	return null;
 }
 async function newNote() {
+	// Leaving the open note wouldn't be possible
+	if (!(await save())) {
+		notSaved();
+		return;
+	}
 	const created = await create("Untitled");
 	if (!created) return;
 	query.value = "";
@@ -302,7 +322,12 @@ async function rename() {
 		if (note) title.value = titleOf(note.key);
 		return;
 	}
-	if (!(await save()) || opened.value !== note || renaming) return;
+	if (!(await save())) {
+		if (opened.value === note) title.value = titleOf(note.key);
+		notSaved();
+		return;
+	}
+	if (opened.value !== note || renaming) return;
 	const from = note.key;
 	const target = `${from.slice(0, from.lastIndexOf("/") + 1)}${name}.md`;
 	renaming = (async () => {
@@ -386,6 +411,28 @@ async function paste(event: ClipboardEvent) {
 		});
 	}
 }
+/** Where a link to another file of the bucket goes. */
+function linked(from: string, link: HTMLElement) {
+	const key = resolvePath(from, link.dataset.path ?? "") ?? "";
+	const params = { bucket: bucket.value };
+	if (key.startsWith(folder.value) && isNotePath(key))
+		return { name: "notes-file", params: { ...params, note: encode(key) } };
+	const slash = key.lastIndexOf("/") + 1;
+	return {
+		name: "files-file",
+		params: {
+			...params,
+			folder: slash ? encode(key.slice(0, slash)) : ROOT_FOLDER,
+			file: encode(key.slice(slash)),
+		},
+	};
+}
+function follow(event: MouseEvent) {
+	const link = (event.target as Element).closest<HTMLElement>("a[data-path]");
+	if (!link || !opened.value || event.ctrlKey || event.metaKey) return;
+	event.preventDefault();
+	router.push(linked(opened.value.key, link));
+}
 const html = computed(() => (preview.value ? renderNote(text.value) : ""));
 let urls: string[] = [];
 function releaseImages() {
@@ -397,6 +444,10 @@ watch([html, () => opened.value?.key], async () => {
 	releaseImages();
 	const note = opened.value;
 	if (!note) return;
+	for (const link of rendered.value?.querySelectorAll<HTMLAnchorElement>(
+		"a[data-path]",
+	) ?? [])
+		link.href = router.resolve(linked(note.key, link)).href;
 	for (const image of rendered.value?.querySelectorAll<HTMLImageElement>(
 		"img[data-src]",
 	) ?? []) {
@@ -455,8 +506,14 @@ watch(bucket, () => {
 	loadNotes();
 	openNote();
 });
+/** Something was restored from the recycle bin. */
+function restored() {
+	loadNotes();
+	if (!opened.value) openNote();
+}
 onMounted(() => {
 	bus?.on("newNote", newNote);
+	bus?.on("fetchFiles", restored);
 	document.addEventListener("keydown", onKey);
 	window.addEventListener("beforeunload", beforeUnload);
 	loadNotes();
@@ -467,6 +524,7 @@ onBeforeUnmount(() => {
 	// Written while the next page was loading
 	save();
 	bus?.off("newNote", newNote);
+	bus?.off("fetchFiles", restored);
 	stopGuard();
 	window.clearTimeout(saveTimer);
 	window.clearTimeout(searchTimer);
@@ -484,7 +542,7 @@ onBeforeUnmount(() => {
       <div v-if="loading" class="px-3"><div v-for="i in 4" :key="i" class="skeleton"/></div>
       <p v-else-if="failed" class="empty">{{failed}}</p>
       <p v-else-if="!notes.length" class="empty">{{query||tag?'No matches':'No notes yet'}}</p>
-      <nav v-else aria-label="Notes"><button v-for="note in notes" :key="note.key" :class="{current:note.key===noteKey}" @click="go(note.key)"><b class="truncate">{{note.title}}</b><span class="truncate">{{plain(note)||'Empty note'}}</span><small>{{timeSince(new Date(note.updated))}}<template v-if="note.tags.length"> · {{note.tags.map(t=>`#${t}`).join(' ')}}</template></small></button></nav>
+      <nav v-else aria-label="Notes"><button v-for="note in notes" :key="note.key" :class="{current:note.key===noteKey}" @click="go(note.key)"><b class="truncate">{{note.title}}</b><span class="truncate">{{plain(note)||'Empty note'}}</span><small>{{ago(note.updated)}}<template v-if="note.tags.length"> · {{note.tags.map(t=>`#${t}`).join(' ')}}</template></small></button></nav>
     </aside>
     <section class="note" v-if="opened">
       <header>
@@ -495,8 +553,8 @@ onBeforeUnmount(() => {
         <button v-if="writable" class="icon-btn" aria-label="Delete note" @click="remove"><Trash2/></button>
       </header>
       <div v-if="status==='conflict'" class="banner conflict" role="alert"><span class="grow">This note was changed somewhere else.</span><Button variant="outline" @click="discard">Use the other version</Button><Button @click="keepBoth">Keep both</Button></div>
-      <div v-else-if="status==='error'" class="banner conflict" role="alert"><span class="grow">Unable to save. Your text is still here.</span><Button variant="outline" @click="save">Try again</Button></div>
-      <article v-if="preview" ref="rendered" class="markdown note-body" v-html="html"/>
+      <div v-else-if="status==='error'" class="banner conflict" role="alert"><span class="grow">Unable to save{{reason?`: ${reason}`:''}}. Your text is still here.</span><Button variant="outline" @click="save">Try again</Button></div>
+      <article v-if="preview" ref="rendered" class="markdown note-body" @click="follow" v-html="html"/>
       <textarea v-else ref="area" v-model="text" class="note-body" aria-label="Note" placeholder="Write in Markdown. Add #tags to organize, or paste an image." :readonly="!writable" @paste="paste"/>
     </section>
     <section v-else class="note"><div class="empty"><NotebookPen/><h2>{{missing==='offline'?'Unable to open the note':missing?'Note not found':'Select a note'}}</h2><Button v-if="missing==='offline'" variant="outline" @click="openNote">Try again</Button><p v-else>{{missing?'It may have been moved or deleted.':`Notes are Markdown files in ${folder}`}}</p></div></section>

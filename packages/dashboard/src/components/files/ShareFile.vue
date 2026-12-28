@@ -95,7 +95,7 @@
         <p v-else-if="!shares.length" class="p-4">No share links yet.</p>
         <article class="share-row" v-for="entry of shares" :key="entry.shareId">
           <div class="min-w-0"><strong>{{entry.key}}</strong><a :href="entry.shareUrl" target="_blank" rel="noreferrer" class="block truncate">{{entry.shareUrl}}</a><small>Created {{formatExpiry(entry.createdAt)}} {{entry.hasPassword?'· Password protected':''}}</small></div>
-          <div>{{entry.isExpired?'Expired':'Active'}} · {{entry.currentDownloads}} <span v-if="entry.maxDownloads">/ {{entry.maxDownloads}}</span><span v-else>/ ∞</span></div>
+          <div>{{entry.missing?'File missing':entry.isExpired?'Expired':'Active'}} · {{entry.currentDownloads}} <span v-if="entry.maxDownloads">/ {{entry.maxDownloads}}</span><span v-else>/ ∞</span></div>
           <div class="flex"><UiAction round icon="content_copy" aria-label="Copy link" @click="copyToClipboard(entry.shareUrl)"/><UiAction round icon="edit" aria-label="Edit share" @click="editShare(entry)"/><UiAction round icon="delete" aria-label="Revoke share" @click="deleteShare(entry)"/></div>
         </article>
         <UiAction v-if="cursor" flat label="Load more shares" :loading="loadingShares" @click="loadShares(cursor)"/>
@@ -185,6 +185,18 @@ export default defineComponent({
 				const typed = ![null, ""].includes(
 					this.expiresInHours as string | null,
 				);
+				const downloads = Number(this.maxDownloads);
+				if (
+					!(hours >= 0) ||
+					!(downloads >= 0) ||
+					!Number.isInteger(downloads)
+				) {
+					this.q.notify({
+						type: "negative",
+						message: "Use 0 or more for the hours and the downloads",
+					});
+					return;
+				}
 				if (this.editing) {
 					options.shareId = this.editing;
 					if (this.removePassword) options.password = "";

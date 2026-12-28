@@ -1,7 +1,8 @@
 <template>
   <UiModal
-    v-model="open"
+    :model-value="open"
     side title="File preview"
+    @update:model-value="requestClose"
     @hide="close"
   >
     <article class="card flex column">
@@ -14,15 +15,16 @@
           <UiAction icon="save" label="Save" size="md" class="ml-4" color="green" dense @click="saveEdit" />
         </template>
         <template v-else>
-          <UiAction v-if="['text','markdown','csv','html','json'].includes(type ?? '') && mainStore.canWrite(selectedBucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
+          <UiAction v-if="editable && mainStore.canWrite(selectedBucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
+          <UiAction v-if="file" icon="download" aria-label="Download" size="md" class="ml-2" round @click="download" />
         </template>
 
         <span class="grow" />
-        <UiAction icon="close" size="md" round dense data-dismiss />
+        <UiAction icon="close" aria-label="Close" size="md" round dense data-dismiss />
       </section>
 
       <section class="section scroll" style="flex: 1">
-        <template v-if="fileData === undefined && !binary && type">
+        <template v-if="fileData === undefined && !binary && type && type !== 'none'">
 
           <div class="text-center my-6">
             <div class="skeleton"/>
@@ -34,6 +36,7 @@
 
         </template>
         <template v-else>
+          <p v-if="notUtf8" class="banner">This file isn't UTF-8, so it can be read here but not edited.</p>
           <template v-if="editMode">
             <div class="flex column" style="height: 100%">
               <article class="card bg-muted" flat square>
@@ -95,7 +98,9 @@
           </template>
 
           <template v-else-if="type === 'csv'">
-            <div class="markdown" v-html="safeMarkup(csvParser(fileData ?? ''))"></div>
+            <p v-if="!rows.length">This file is empty</p>
+            <div v-else class="markdown csv"><table class="table"><thead><tr><th v-for="(cell,i) in rows[0]" :key="i">{{cell}}</th></tr></thead><tbody><tr v-for="(row,i) in rows.slice(1,maxRows)" :key="i"><td v-for="(cell,n) in row" :key="n">{{cell}}</td></tr></tbody></table></div>
+            <p v-if="rows.length>maxRows" class="muted">Only the first {{maxRows}} rows are shown.</p>
           </template>
 
           <template v-else-if="type === 'logs'">
@@ -106,18 +111,7 @@
             <email-viewer :filedata="fileData ?? ''" />
           </template>
 
-          <template v-else-if="fileData">
-            <div class="flex column" style="height: 100%; flex-wrap: nowrap; max-width: 100%; line-break: anywhere;">
-              <article class="card bg-muted" flat square>
-                <section class="section">
-                  Unknown file type. Showing plain text.
-                </section>
-              </article>
-              <div class="file-edit">
-                <div style="white-space:pre-wrap" v-text="fileData"></div>
-              </div>
-            </div>
-          </template>
+          <div v-else-if="type === 'none'" class="empty"><h2>No preview available</h2><p>Download the file to open it.</p></div>
         </template>
       </section>
     </article>
@@ -132,8 +126,10 @@ const PdfViewer = defineAsyncComponent(() => import("./PdfViewer.vue"));
 import LogGz from "components/preview/logGz.vue";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { ROOT_FOLDER, apiHandler, messageOf } from "src/appUtils";
+import { ROOT_FOLDER, apiHandler, messageOf, statusOf } from "src/appUtils";
+import { saveFile } from "src/lib/download";
 import { feedback } from "src/lib/feedback";
+import { keepLineEndings, parseCsv, readText } from "src/lib/text";
 import { useMainStore } from "stores/main-store";
 
 export default defineComponent({
@@ -145,6 +141,11 @@ export default defineComponent({
 	data: () => ({
 		open: false,
 		editMode: false,
+		editable: false,
+		notUtf8: false,
+		etag: undefined as string | undefined,
+		maxRows: 2000,
+		stopGuard: () => {},
 
 		downloadProgress: 0,
 		abortControl: undefined as AbortController | undefined,
@@ -159,17 +160,27 @@ export default defineComponent({
 
 		previewConfig: [
 			{
-				extensions: ["png", "jpg", "jpeg", "webp", "avif"],
+				extensions: [
+					"png",
+					"jpg",
+					"jpeg",
+					"webp",
+					"avif",
+					"gif",
+					"svg",
+					"bmp",
+					"ico",
+				],
 				type: "image",
 				downloadType: "objectUrl",
 			},
 			{
-				extensions: ["mp3"],
+				extensions: ["mp3", "wav", "m4a", "flac", "aac", "opus"],
 				type: "audio",
 				downloadType: "objectUrl",
 			},
 			{
-				extensions: ["mp4", "ogg"],
+				extensions: ["mp4", "ogg", "webm", "mov", "m4v"],
 				type: "video",
 				downloadType: "objectUrl",
 			},
@@ -199,7 +210,7 @@ export default defineComponent({
 				downloadType: "text",
 			},
 			{
-				extensions: ["html"],
+				extensions: ["html", "htm"],
 				type: "html",
 				downloadType: "text",
 			},
@@ -219,33 +230,32 @@ export default defineComponent({
 		getType(filename: string) {
 			for (const config of this.previewConfig) {
 				for (const extension of config.extensions) {
-					if (filename.toLowerCase().endsWith(extension)) {
+					if (filename.toLowerCase().endsWith(`.${extension}`)) {
 						return { type: config.type, downloadType: config.downloadType };
 					}
 				}
 			}
 
-			// Open unknown files as text
+			// Shown as text, unless the content is binary
 			return {
 				type: "unknown",
 				downloadType: "text",
 			};
 		},
 		async openFile(file: Row) {
-			if (file.sizeRaw > 200 * 1024 * 1024) {
-				this.q.notify({
-					message: "File is too big to preview.",
-				});
-
-				return;
-			}
-
-			const previewConfig = this.getType(file.name);
+			const config = this.getType(file.name);
+			const unknown = config.type === "unknown";
+			const large = file.sizeRaw > (unknown ? 5 : 200) * 1024 * 1024;
 
 			this.abortControl?.abort();
+			this.release();
 			const controller = new AbortController();
 			this.abortControl = controller;
 
+			// This needs to be set before download to open the modal
+			this.filename = file.name;
+			this.file = file;
+			this.open = true;
 			await this.$router.push({
 				name: "files-file",
 				query: this.$route.query,
@@ -255,43 +265,103 @@ export default defineComponent({
 					file: file.nameHash,
 				},
 			});
-
-			// This needs to be set before download to open the modal
-			this.filename = file.name;
-			this.file = file;
-			this.open = true;
-
-			if (previewConfig) {
-				this.type = previewConfig.type;
-
-				const response = await apiHandler
-					.downloadFile(
-						this.selectedBucket,
-						file.key,
-						previewConfig,
-						(progressEvent) => {
-							this.downloadProgress =
-								progressEvent.loaded / (progressEvent.total || file.sizeRaw);
-						},
-						controller,
-					)
-					.catch(() => null);
-				if (controller.signal.aborted) return;
-				if (!response) {
-					this.q.notify({
-						message: "Cannot download preview",
-						type: "negative",
-					});
-					this.open = false;
-					return;
-				}
-
-				if (previewConfig.downloadType === "objectUrl")
-					this.fileData = URL.createObjectURL(new Blob([response.data]));
-				else if (previewConfig.downloadType === "blob")
-					this.binary = response.data;
-				else this.fileData = response.data;
+			if (controller.signal.aborted) return;
+			if (large) {
+				this.type = "none";
+				return;
 			}
+			this.type = config.type;
+
+			const response = await apiHandler
+				.downloadFile(
+					this.selectedBucket,
+					file.key,
+					// Decoded here, to know if it's really text
+					{ downloadType: "blob" },
+					(progressEvent) => {
+						this.downloadProgress =
+							progressEvent.loaded / (progressEvent.total || file.sizeRaw);
+					},
+					controller,
+				)
+				.catch((error) => {
+					if (!controller.signal.aborted)
+						this.q.notify({
+							message: `Cannot open ${file.name}: ${statusOf(error) === 404 ? "it no longer exists" : messageOf(error)}`,
+							type: "negative",
+						});
+					return null;
+				});
+			if (controller.signal.aborted) return;
+			if (!response) {
+				this.open = false;
+				return;
+			}
+
+			if (config.downloadType === "objectUrl") {
+				// Browsers only show SVG images with the right type
+				const type = /\.svg$/i.test(file.name) ? "image/svg+xml" : "";
+				this.fileData = URL.createObjectURL(
+					new Blob([response.data], { type }),
+				);
+			} else if (config.downloadType === "blob") this.binary = response.data;
+			else {
+				const { text, binary, editable } = readText(response.data);
+				if (unknown) this.type = binary ? "none" : "text";
+				this.fileData = text;
+				this.editable = editable && this.type !== "email";
+				this.notUtf8 = !editable && !binary;
+				// Proxies can mark it as weak when they compress the answer
+				this.etag = String(response.headers?.etag ?? "").replace(
+					/^(W\/)?"|"$/g,
+					"",
+				);
+			}
+		},
+		async download() {
+			if (!this.file) return;
+			try {
+				await saveFile(this.selectedBucket, this.file.key);
+			} catch (error) {
+				this.q.notify({
+					type: "negative",
+					message: `Download failed: ${messageOf(error)}`,
+				});
+			}
+		},
+		/** Asks before losing what was written. */
+		confirmDiscard() {
+			if (!this.dirty) return Promise.resolve(true);
+			return new Promise<boolean>((resolve) =>
+				this.q
+					.dialog({
+						title: "Discard your changes?",
+						message: `What you wrote in "${this.filename}" isn't saved.`,
+					})
+					.onOk(() => {
+						this.cancelEdit();
+						resolve(true);
+					})
+					.onDismiss(() => resolve(false)),
+			);
+		},
+		async requestClose() {
+			if (await this.confirmDiscard()) this.open = false;
+		},
+		beforeUnload(event: BeforeUnloadEvent) {
+			if (this.dirty) event.preventDefault();
+		},
+		/** Clears the previous file. */
+		release() {
+			if (this.fileData?.startsWith("blob:"))
+				URL.revokeObjectURL(this.fileData);
+			this.type = undefined;
+			this.fileData = undefined;
+			this.binary = undefined;
+			this.editable = false;
+			this.notUtf8 = false;
+			this.etag = undefined;
+			this.downloadProgress = 0;
 		},
 		close() {
 			if (this.abortControl) {
@@ -300,76 +370,29 @@ export default defineComponent({
 
 			this.cancelEdit();
 
-			if (this.$route.params.file) {
-				if (this.$route.params.folder === ROOT_FOLDER) {
-					// File was in root folder, mount files home
-					this.$router.push({
-						name: "files-home",
-						query: this.$route.query,
-						params: {
-							bucket: this.$route.params.bucket,
-						},
-					});
-				} else {
-					// File was in folder, mount that folder
-					this.$router.push({
-						name: "files-folder",
-						query: this.$route.query,
-						params: {
-							bucket: this.$route.params.bucket,
-							folder: this.$route.params.folder,
-						},
-					});
-				}
+			const { bucket, folder, file } = this.$route.params;
+			if (file) {
+				const parent = this.$router.resolve({
+					name: folder === ROOT_FOLDER ? "files-home" : "files-folder",
+					query: this.$route.query,
+					params: folder === ROOT_FOLDER ? { bucket } : { bucket, folder },
+				});
+				// So the back button doesn't open it again
+				if (window.history.state?.back === parent.fullPath) this.$router.back();
+				else this.$router.replace(parent);
 			}
 
-			if (
-				["image", "audio", "video", "pdf"].includes(this.type ?? "") &&
-				this.fileData
-			)
-				URL.revokeObjectURL(this.fileData);
-			this.type = undefined;
-			this.fileData = undefined;
-			this.binary = undefined;
+			this.release();
 			this.filename = undefined;
+			this.file = undefined;
 			this.abortControl = undefined;
-			this.downloadProgress = 0;
 		},
 		markdownParser(text: string) {
 			return marked.parse(text, { async: false });
 		},
-		csvParser: (text: string) => {
-			let result = "";
-			const rows = text.split("\n");
-			if (rows.length === 0) {
-				return "<h2>Empty csv</h2>";
-			}
-
-			for (const [index, row] of rows.entries()) {
-				let line = "";
-				const columns = row
-					.split(/(\s*"[^"]+"\s*|\s*[^,]+|,)(?=,|$)/g)
-					.filter((item) => {
-						return item !== "" && item !== ",";
-					});
-
-				for (const col of columns) {
-					if (index === 0) {
-						line += `<th>${col.replaceAll('"', "")}</th>`;
-					} else {
-						line += `<td>${col.replaceAll('"', "")}</td>`;
-					}
-				}
-
-				result += `<tr>${line}</tr>`;
-			}
-
-			return `<table class="table">${result}</table>`;
-		},
-
 		// Edit functions
 		enableEdit: function () {
-			this.fileDataEdited = this.fileData;
+			this.fileDataEdited = this.fileData ?? "";
 			this.editMode = true;
 		},
 		cancelEdit: function () {
@@ -380,7 +403,7 @@ export default defineComponent({
 			// Files with lines are already readable, and formatting changes big numbers
 			if (text.trim().includes("\n")) return text;
 			try {
-				return JSON.stringify(JSON.parse(text), null, 2);
+				return JSON.stringify(JSON.parse(text.replace(/^\uFEFF/, "")), null, 2);
 			} catch {
 				return text;
 			}
@@ -388,7 +411,7 @@ export default defineComponent({
 		validateEdit: (type: string | undefined, content: string) => {
 			if (type === "json") {
 				try {
-					JSON.parse(content);
+					JSON.parse(content.replace(/^\uFEFF/, ""));
 					return true;
 				} catch (e) {
 					return false;
@@ -407,6 +430,8 @@ export default defineComponent({
 				return;
 			}
 
+			const file = this.file;
+			if (!file) return;
 			const notif = this.q.notify({
 				spinner: true,
 				message: "Updating file...",
@@ -415,8 +440,6 @@ export default defineComponent({
 			});
 
 			const bucket = this.selectedBucket;
-			const file = this.file;
-			if (!file) return;
 			const { key } = file;
 			const content = this.fileDataEdited ?? "";
 			try {
@@ -425,21 +448,43 @@ export default defineComponent({
 					bucket,
 					key,
 				);
-				const newFile = new Blob([content], {
-					type: String(httpMetadata?.contentType ?? ""),
-				});
+				const newFile = new Blob(
+					[keepLineEndings(this.fileData ?? "", content)],
+					{ type: String(httpMetadata?.contentType ?? "") },
+				);
 				await apiHandler.uploadObjects(
 					newFile,
 					key,
 					bucket,
 					(progress) => {
 						notif({
-							caption: `${Math.floor((progress.loaded * 100) / newFile.size)}%`,
+							caption: `${Math.floor((progress.loaded * 100) / (newFile.size || 1))}%`,
 						});
 					},
-					{ httpMetadata, customMetadata },
+					{ httpMetadata, customMetadata, etag: this.etag || undefined },
 				);
 			} catch (error) {
+				if (statusOf(error) === 409) {
+					notif({
+						type: "negative",
+						spinner: false,
+						caption: "",
+						message: "This file was changed by someone else",
+						timeout: 5000,
+					});
+					this.q
+						.dialog({
+							title: "This file was changed by someone else",
+							message:
+								"Save your version anyway? The changes of the other person are lost.",
+						})
+						.onOk(() => {
+							if (this.file !== file) return;
+							this.etag = undefined;
+							this.saveEdit();
+						});
+					return;
+				}
 				notif({
 					type: "negative",
 					spinner: false,
@@ -470,7 +515,23 @@ export default defineComponent({
 			this.openFile(file);
 		},
 	},
+	mounted() {
+		this.stopGuard = this.$router.beforeEach(() => this.confirmDiscard());
+		window.addEventListener("beforeunload", this.beforeUnload);
+	},
+	beforeUnmount() {
+		this.stopGuard();
+		window.removeEventListener("beforeunload", this.beforeUnload);
+	},
 	computed: {
+		rows(): string[][] {
+			return this.type === "csv"
+				? parseCsv(this.fileData ?? "", this.maxRows + 1)
+				: [];
+		},
+		dirty(): boolean {
+			return this.editMode && this.fileDataEdited !== (this.fileData ?? "");
+		},
 		selectedBucket: function () {
 			return this.$route.params.bucket as string;
 		},

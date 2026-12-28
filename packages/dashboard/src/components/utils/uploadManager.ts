@@ -22,6 +22,7 @@ const PERSISTED_FIELDS = [
 	"parts",
 	"completion",
 	"createOnly",
+	"rename",
 ] as const;
 
 type Part = { partNumber: number; etag: string };
@@ -30,6 +31,7 @@ type Status =
 	| "uploading"
 	| "completing"
 	| "paused"
+	| "conflict"
 	| "error"
 	| "needs-file"
 	| "cancelling";
@@ -48,6 +50,8 @@ type Saved = {
 	parts: Part[];
 	completion: { previous: string | null } | null;
 	createOnly?: boolean;
+	/** Looks for a free name instead of asking again. */
+	rename?: boolean;
 };
 export type UploadItem = Saved & {
 	file: File | null;
@@ -67,7 +71,7 @@ type NewUpload = { file: File; key: string; createOnly?: boolean };
  * Module level state, so uploads keep running while navigating between pages.
  *
  * Item status: queued | uploading | completing | paused | error | needs-file |
- * cancelling. Finished uploads are removed from the list.
+ * cancelling | conflict. Finished uploads are removed from the list.
  */
 export const uploads = reactive({ items: [] as UploadItem[] });
 
@@ -264,16 +268,20 @@ async function withRetry<T>(
 	}
 }
 
-function errorMessage(e: unknown): string {
-	// The format depends on what failed
-	const data = (e as any)?.response?.data;
-	return (
-		data?.msg ||
-		data?.error ||
-		data?.errors?.[0]?.message ||
-		(typeof data === "string" && data.length < 300 && data) ||
-		messageOf(e)
-	);
+const taken = "Destination already exists";
+class Conflict extends Error {
+	response = { status: 409, data: taken };
+}
+const isConflict = (e: unknown) =>
+	statusOf(e) === 409 && messageOf(e) === taken;
+
+/** "a.txt", "a (2).txt", "a (3).txt"… */
+export function nextName(key: string) {
+	const [, base, count, extension = ""] =
+		/^(.*?)(?: \((\d+)\))?(\.[^./]+)?$/s.exec(key) ?? [];
+	// Hidden files start with a dot, it isn't an extension
+	if (!base || base.endsWith("/")) return `${key} (2)`;
+	return `${base} (${count ? Number(count) + 1 : 2})${extension}`;
 }
 
 /** Prevents two tabs from working on the same upload. */
@@ -382,6 +390,8 @@ async function transferMultipart(
 	}
 
 	if (!item.uploadId) {
+		// Ask before sending a large file
+		if (item.createOnly && (await statTarget(item))) throw new Conflict(taken);
 		// Not abortable: the id is needed to clean up the upload on cancel
 		const { data } = await withRetry(
 			() =>
@@ -431,7 +441,7 @@ async function transferMultipart(
 		throwIfAborted(signal);
 		await complete(item);
 	} catch (e) {
-		if (/upload does not exist|NoSuchUpload/i.test(errorMessage(e))) {
+		if (/upload does not exist|NoSuchUpload/i.test(messageOf(e))) {
 			resetSession(item);
 			throw new Error("Upload expired. Retry to start from the beginning");
 		}
@@ -470,6 +480,22 @@ async function transferSingle(
 	}
 }
 
+async function useNextName(item: UploadItem) {
+	const { uploadId, key } = item;
+	if (uploadId) {
+		// An upload can't change its name, start again
+		resetSession(item);
+		await api
+			.post(`/buckets/${item.bucket}/multipart/abort`, {
+				key: encode(key),
+				uploadId,
+			})
+			.catch(() => {});
+	}
+	item.key = nextName(key);
+	item.status = "queued";
+}
+
 /** Returns true when the upload finished. */
 async function run(item: UploadItem) {
 	const { file } = item;
@@ -496,9 +522,13 @@ async function run(item: UploadItem) {
 		item.loaded = completedBytes(item);
 		// When aborted, status was already set by pause/cancel (or by a resume)
 		if (!controller.signal.aborted) {
-			console.error(`Unable to upload file ${item.name}: ${messageOf(e)}`);
-			item.status = "error";
-			item.error = errorMessage(e);
+			if (isConflict(e) && item.rename) await useNextName(item);
+			else if (isConflict(e)) item.status = "conflict";
+			else {
+				console.error(`Unable to upload file ${item.name}: ${messageOf(e)}`);
+				item.status = "error";
+				item.error = messageOf(e);
+			}
 		}
 		return false;
 	} finally {
@@ -599,6 +629,22 @@ export function resume(item: UploadItem) {
 	pump();
 }
 
+/** What to do with files whose name is already in use. */
+export async function solve(items: UploadItem[], choice: "replace" | "keep") {
+	for (const item of items) {
+		if (item.status !== "conflict") continue;
+		if (choice === "keep") {
+			item.rename = true;
+			await useNextName(item);
+			continue;
+		}
+		item.createOnly = false;
+		if (item.persisted) save(item);
+		item.status = "queued";
+	}
+	pump();
+}
+
 export async function cancel(item: UploadItem) {
 	if (["completing", "cancelling"].includes(item.status)) return;
 	item.status = "cancelling";
@@ -627,7 +673,7 @@ export async function cancel(item: UploadItem) {
 		removeItem(item);
 	} catch (e) {
 		item.status = "error";
-		item.error = `Unable to cancel: ${errorMessage(e)}`;
+		item.error = `Unable to cancel: ${messageOf(e)}`;
 	}
 }
 
@@ -642,6 +688,13 @@ export function setUploadUser(username?: string | null) {
 }
 
 restore();
+
+// Only large files can continue later, and only from the last part
+window.addEventListener("beforeunload", (event) => {
+	const active = ["queued", "uploading", "completing", "paused", "conflict"];
+	if (uploads.items.some(({ status }) => active.includes(status)))
+		event.preventDefault();
+});
 
 // Drop restored uploads that were finished or cancelled in another tab
 window.addEventListener("storage", (event) => {

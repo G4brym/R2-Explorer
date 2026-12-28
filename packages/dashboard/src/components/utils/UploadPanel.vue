@@ -3,6 +3,7 @@
     <section class="section py-2 text-subtitle2">
       <button class="flex items-center justify-between w-full" :aria-expanded="!collapsed" @click="collapsed=!collapsed">Uploads ({{ uploads.items.length }}) <span>{{collapsed?"Expand":"Minimize"}}</span></button>
     </section>
+    <div v-if="conflicts.length > 1" v-show="!collapsed" class="conflicts"><span>{{conflicts.length}} names in use</span><Button variant="outline" @click="solve(conflicts,'replace')">Replace all</Button><Button variant="outline" @click="solve(conflicts,'keep')">Keep all</Button><Button variant="ghost" @click="conflicts.forEach(cancel)">Skip all</Button></div>
     <hr />
     <div v-show="!collapsed" separator class="items upload-list">
       <div class="list-item" v-for="item in uploads.items" :key="item.id" data-testid="upload-item">
@@ -16,6 +17,7 @@
           />
           <span class="item-label" data-testid="upload-status">{{ describe(item) }}</span>
           <span v-if="item.error" caption class="item-label text-negative" role="alert">{{ item.error }}</span>
+          <span v-if="item.status==='conflict'" class="conflicts"><Button variant="outline" @click="solve([item],'replace')">Replace</Button><Button variant="outline" @click="solve([item],'keep')">Keep both</Button><Button variant="ghost" @click="cancel(item)">Skip</Button></span>
         </span>
         <span>
           <div class="row no-wrap">
@@ -49,6 +51,7 @@
 </template>
 
 <script lang="ts">
+import { Button } from "components/ui/button";
 import { bytesToSize } from "src/appUtils";
 import { defineComponent } from "vue";
 import {
@@ -57,6 +60,7 @@ import {
 	cancel,
 	pause,
 	resume,
+	solve,
 	uploads,
 } from "./uploadManager";
 
@@ -64,6 +68,7 @@ const LABELS: Partial<Record<UploadItem["status"], string>> = {
 	queued: "Waiting",
 	completing: "Finishing",
 	paused: "Paused",
+	conflict: "This name is already in use",
 	error: "Failed",
 	"needs-file": "Select the same file to resume",
 	cancelling: "Cancelling",
@@ -79,6 +84,12 @@ function formatDuration(seconds: number) {
 
 export default defineComponent({
 	name: "UploadPanel",
+	components: { Button },
+	computed: {
+		conflicts(): UploadItem[] {
+			return this.uploads.items.filter((item) => item.status === "conflict");
+		},
+	},
 	data: () => ({
 		uploads,
 		collapsed: false,
@@ -89,11 +100,13 @@ export default defineComponent({
 		cancel,
 		pause,
 		resume,
+		solve,
 		progress(item: UploadItem) {
 			return item.size > 0 ? item.loaded / item.size : 0;
 		},
 		describe(item: UploadItem) {
 			const percent = `${Math.floor(this.progress(item) * 100)}%`;
+			if (item.status === "conflict") return LABELS.conflict;
 			if (item.status !== "uploading") {
 				return `${LABELS[item.status]} · ${percent}`;
 			}
@@ -127,6 +140,15 @@ export default defineComponent({
   max-width: calc(100vw - 32px);
   z-index: 35;box-shadow:var(--shadow);border:1px solid var(--border);@media(max-width:799px){bottom:84px;}
 }
+
+.conflicts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+}
+.section + .conflicts { padding: 0 16px 12px; }
 
 .upload-list {
   max-height: 40vh;

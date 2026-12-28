@@ -24,7 +24,7 @@
 </template>
 
 <script lang="ts">
-import { ROOT_FOLDER, apiHandler, decode, messageOf } from "src/appUtils";
+import { apiHandler, folderOf, messageOf, statusOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
@@ -52,7 +52,10 @@ export default defineComponent({
 				this.loading = false;
 				feedback.notify({
 					type: "negative",
-					message: `Could not create the file: ${messageOf(error)}`,
+					message:
+						statusOf(error) === 409
+							? "There is already a file with this name"
+							: `Could not create the file: ${messageOf(error)}`,
 				});
 			}
 		},
@@ -62,6 +65,8 @@ export default defineComponent({
 				newFile,
 				this.selectedFolder + this.newFileName.replace(/^\/+/, ""),
 				this.selectedBucket,
+				undefined,
+				{ createOnly: true },
 			);
 		},
 		open: function () {
@@ -73,13 +78,7 @@ export default defineComponent({
 			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder as string);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 	},
 	setup() {

@@ -260,7 +260,7 @@ test.describe("Touch", () => {
 		await page.goto(root);
 		await row(page, file).locator(".name-cell").tap();
 		await expect(page.locator(".sheet")).toContainText("Explorer workspace");
-		await page.locator(".sheet button[aria-label=close]").tap();
+		await page.locator(".sheet button[aria-label=Close]").tap();
 		await button(page, "Menu").tap();
 		await page.locator(".sidebar").getByText("Recent").tap();
 		await expect(row(page, file)).toBeVisible();

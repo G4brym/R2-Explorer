@@ -18,17 +18,17 @@
   </UiModal>
 
   <UiModal v-model="renameModal" @hide="reset">
-    <article class="card" style="width: 460px;">
+    <form class="card" style="width: 460px;" @submit.prevent="renameConfirm">
       <section class="section row column" v-if="row">
         <UiIcon class="mb-4" icon="edit" color="orange" text-color="white" />
-        <UiField v-model="renameInput" label="File name" />
+        <UiField v-model="renameInput" label="File name" autofocus />
       </section>
 
       <footer class="actions" align="right">
         <UiAction flat label="Cancel" color="primary" data-dismiss />
-        <UiAction flat label="Rename" color="orange" :loading="loading" @click="renameConfirm" />
+        <UiAction flat label="Rename" color="orange" type="submit" :loading="loading" />
       </footer>
-    </article>
+    </form>
   </UiModal>
 
   <UiModal v-model="updateMetadataModal" @hide="reset">

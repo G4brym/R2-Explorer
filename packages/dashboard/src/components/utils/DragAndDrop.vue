@@ -24,7 +24,7 @@
 </template>
 
 <script lang="ts">
-import { ROOT_FOLDER, apiHandler, decode, messageOf } from "src/appUtils";
+import { ROOT_FOLDER, apiHandler, folderOf, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
@@ -47,13 +47,7 @@ export default defineComponent({
 			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder as string);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 	},
 	methods: {
@@ -133,7 +127,7 @@ export default defineComponent({
 		) {
 			const { bucket, parentFolder } = destination ?? this.destination();
 			if (!this.mainStore.canWrite(bucket, parentFolder)) return;
-			const uploads: { file: File; key: string }[] = [];
+			const uploads: { file: File; key: string; createOnly: boolean }[] = [];
 			let createdFolders = false;
 
 			for (const [folder, files] of Object.entries(folders)) {
@@ -157,7 +151,12 @@ export default defineComponent({
 				}
 
 				for (const file of files) {
-					uploads.push({ file, key: targetFolder + file.name });
+					// Never replaces a file without asking
+					uploads.push({
+						file,
+						key: targetFolder + file.name,
+						createOnly: true,
+					});
 				}
 			}
 
@@ -250,8 +249,8 @@ export default defineComponent({
 		this.$bus.on("openFoldersUploader", this.openFoldersUploader);
 	},
 	beforeUnmount() {
-		this.$bus.off("openFilesUploader");
-		this.$bus.off("openFoldersUploader");
+		this.$bus.off("openFilesUploader", this.openFilesUploader);
+		this.$bus.off("openFoldersUploader", this.openFoldersUploader);
 	},
 	setup() {
 		return {

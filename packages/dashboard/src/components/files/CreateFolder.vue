@@ -24,7 +24,7 @@
 </template>
 
 <script lang="ts">
-import { ROOT_FOLDER, apiHandler, decode, messageOf } from "src/appUtils";
+import { apiHandler, folderOf, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
@@ -68,13 +68,7 @@ export default defineComponent({
 			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder as string);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 	},
 	setup() {

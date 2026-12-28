@@ -32,7 +32,7 @@
       <div v-if="loadingMore" class="skeleton"/><div v-if="!loading" class="summary"><span>{{displayRows.length}} {{displayRows.length===1?'item':'items'}}</span><button v-if="hasMore&&!loadingMore" @click="loadMoreFiles">Load next page</button><span class="desktop-only">Double-click to open · Space to preview</span></div>
       </template>
     </drag-and-drop>
-    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="row=>options()?.deleteObject(row)" @renameObject="row=>options()?.renameObject(row)" @duplicateObject="row=>options()?.duplicateObject(row)" @updateMetadataObject="row=>options()?.updateMetadataObject(row)" @createShareLink="row=>shareFile()?.openCreateShare(row)"/></div></template></Teleport>
+    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" @keydown="menuKey" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="row=>options()?.deleteObject(row)" @renameObject="row=>options()?.renameObject(row)" @duplicateObject="row=>options()?.duplicateObject(row)" @updateMetadataObject="row=>options()?.updateMetadataObject(row)" @createShareLink="row=>shareFile()?.openCreateShare(row)"/></div></template></Teleport>
     <UiModal v-model="columnsOpen" title="Columns"><div class="card p-5 space-y-4"><h2>Visible columns</h2><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.modified"/> Last Modified</label><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.size"/> Size</label><p class="muted">Drag a column divider to resize it on desktop.</p><Button data-dismiss>Done</Button></div></UiModal>
     <file-preview ref="preview"/><file-options ref="options"/><share-file ref="shareFile"/>
   </div>
@@ -62,17 +62,19 @@ import {
 } from "lucide-vue-next";
 import FileContextMenu from "pages/files/FileContextMenu.vue";
 import { feedback } from "src/lib/feedback";
+import { loadMarks, saveMarks } from "src/lib/marks";
 import { readPreference, savePreference } from "src/lib/utils";
 import type { Row, StoredObject } from "src/types";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 import {
-	ROOT_FOLDER,
 	apiHandler,
 	decode,
 	encode,
+	folderOf,
 	mapFile,
 	messageOf,
+	statusOf,
 } from "../../appUtils";
 
 type Point = { row: Row; x: number; y: number };
@@ -130,14 +132,15 @@ export default defineComponent({
 		favorites: [] as string[],
 		recent: [] as string[],
 		active: null as Row | null,
+		opener: null as HTMLElement | null,
 	}),
 	computed: {
 		view(): string {
 			const view = String(this.$route.query.view ?? "");
 			return ["recent", "favorites", "storage"].includes(view) ? view : "";
 		},
-		personal() {
-			return `${this.selectedBucket}:${this.mainStore.auth?.username || "local"}`;
+		user() {
+			return this.mainStore.auth?.username;
 		},
 		displayRows() {
 			if (!this.view || !this.searchQuery) return this.rows;
@@ -149,13 +152,7 @@ export default defineComponent({
 			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder as string);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 		searchPrefix: function () {
 			return this.selectedFolder + this.searchQuery;
@@ -188,6 +185,8 @@ export default defineComponent({
 		"$route.params.file"(file) {
 			const preview = this.preview();
 			if (!file && preview?.open) preview.open = false;
+			// With the back and forward buttons
+			if (file && !preview?.open) this.openPreviewFromKey();
 		},
 		selectedBucket() {
 			this.searchQuery = "";
@@ -199,6 +198,15 @@ export default defineComponent({
 		},
 	},
 	methods: {
+		listeners() {
+			return Object.entries({
+				focusSearch: this.focusSearch,
+				columns: this.columnsDialog,
+				shares: this.shares,
+				toggleGrid: this.toggleGrid,
+				fetchFiles: this.resetAndFetchFiles,
+			});
+		},
 		// Not computed, refs change when the view does
 		preview() {
 			return this.$refs.preview as InstanceType<typeof FilePreview> | undefined;
@@ -223,11 +231,62 @@ export default defineComponent({
 			this.favorites = this.favorites.includes(row.key)
 				? this.favorites.filter((k) => k !== row.key)
 				: [row.key, ...this.favorites];
-			savePreference(`favorites:${this.personal}`, this.favorites);
-			if (this.view === "favorites") this.resetAndFetchFiles();
+			this.saveMark({
+				key: row.key,
+				starred: this.favorites.includes(row.key),
+			});
+			if (this.view === "favorites")
+				this.rows = this.rows.filter(({ key }) => this.favorites.includes(key));
+		},
+		async readMarks() {
+			const bucket = this.selectedBucket;
+			try {
+				const marks = await loadMarks(bucket, this.user);
+				if (bucket === this.selectedBucket) Object.assign(this, marks);
+			} catch (error) {
+				this.q.notify({
+					type: "negative",
+					message: `Could not load the favorites: ${messageOf(error)}`,
+				});
+			}
+		},
+		async saveMark(change: { key: string; starred?: boolean; opened?: true }) {
+			const { favorites, recent } = this;
+			try {
+				await saveMarks(
+					this.selectedBucket,
+					this.user,
+					{ favorites, recent },
+					change,
+				);
+			} catch (error) {
+				// The list of recent files isn't worth a message
+				if (change.starred === undefined) return;
+				this.q.notify({
+					type: "negative",
+					message: `Could not save the favorite: ${messageOf(error)}`,
+				});
+				this.readMarks();
+			}
+		},
+		closeMenu() {
+			this.menu = null;
+			// Back to where the keyboard was
+			this.opener?.focus();
+		},
+		menuKey(event: KeyboardEvent) {
+			const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+			if (!step) return;
+			event.preventDefault();
+			const buttons = [
+				...(this.$refs.popup as HTMLElement).querySelectorAll("button"),
+			];
+			const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+			buttons.at((at + step) % buttons.length)?.focus();
 		},
 		async showMenu(event: MouseEvent, row: Row) {
 			this.active = row;
+			this.opener = event.currentTarget as HTMLElement;
 			const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 			this.menu = {
 				row,
@@ -283,7 +342,7 @@ export default defineComponent({
 		shortcuts(event: KeyboardEvent) {
 			const options = this.options();
 			if (this.menu && event.key === "Escape") {
-				this.menu = null;
+				this.closeMenu();
 				return;
 			}
 			if (
@@ -510,7 +569,7 @@ export default defineComponent({
 					row.key,
 					...this.recent.filter((k) => k !== row.key),
 				].slice(0, 30);
-				savePreference(`recent:${this.personal}`, this.recent);
+				this.saveMark({ key: row.key, opened: true });
 				this.preview()?.openFile(row);
 			}
 		},
@@ -518,8 +577,7 @@ export default defineComponent({
 			this.generation++;
 			this.active = null;
 			this.menu = null;
-			this.favorites = readPreference(`favorites:${this.personal}`, []);
-			this.recent = readPreference(`recent:${this.personal}`, []);
+			const marks = this.readMarks();
 			this.loading = false;
 			this.loadingMore = false;
 			const { from, until, ...filters } = this.filters;
@@ -548,6 +606,8 @@ export default defineComponent({
 				const bucket = this.selectedBucket;
 				this.loading = true;
 				this.hasMore = false;
+				await marks;
+				if (generation !== this.generation) return;
 				const keys = this.view === "recent" ? this.recent : this.favorites;
 				const items: Row[] = [];
 				for (let i = 0; i < keys.length; i += 6) {
@@ -664,12 +724,30 @@ export default defineComponent({
 			}
 		},
 		openPreviewFromKey: async function () {
-			let key = `${decode(this.$route.params.file as string)}`;
-			if (this.selectedFolder && this.selectedFolder !== ROOT_FOLDER) {
-				key = `${this.selectedFolder}${decode(this.$route.params.file as string)}`;
+			const hash = this.$route.params.file;
+			const key = this.selectedFolder + decode(String(hash));
+			const bucket = this.selectedBucket;
+			let file: Row;
+			try {
+				file = await apiHandler.headFile(bucket, key);
+			} catch (error) {
+				if (this.$route.params.file !== hash) return;
+				this.q.notify({
+					type: "negative",
+					message:
+						statusOf(error) === 404
+							? `"${key}" no longer exists`
+							: `Could not open "${key}": ${messageOf(error)}`,
+				});
+				const { folder } = this.$route.params;
+				this.$router.replace(
+					this.selectedFolder
+						? { name: "files-folder", params: { bucket, folder } }
+						: { name: "files-home", params: { bucket } },
+				);
+				return;
 			}
-
-			const file = await apiHandler.headFile(this.selectedBucket, key);
+			if (this.$route.params.file !== hash) return;
 			file.nameHash = encode(key.slice(this.selectedFolder.length));
 			this.openObject(file);
 		},
@@ -679,18 +757,10 @@ export default defineComponent({
 	},
 	mounted() {
 		document.addEventListener("keydown", this.shortcuts);
-		for (const [name, fn] of Object.entries({
-			focusSearch: this.focusSearch,
-			columns: this.columnsDialog,
-			shares: this.shares,
-			toggleGrid: this.toggleGrid,
-		}))
-			this.$bus.on(name, fn);
+		for (const [name, fn] of this.listeners()) this.$bus.on(name, fn);
 		try {
 			this.grid = localStorage.getItem("r2:grid") === "true";
 		} catch {}
-
-		this.$bus.on("fetchFiles", this.resetAndFetchFiles);
 
 		if (this.$route.params.file) {
 			this.openPreviewFromKey();
@@ -699,14 +769,7 @@ export default defineComponent({
 	beforeUnmount() {
 		this.generation++;
 		document.removeEventListener("keydown", this.shortcuts);
-		for (const name of [
-			"focusSearch",
-			"columns",
-			"shares",
-			"toggleGrid",
-			"fetchFiles",
-		])
-			this.$bus.off(name);
+		for (const [name, fn] of this.listeners()) this.$bus.off(name, fn);
 	},
 	setup() {
 		return {

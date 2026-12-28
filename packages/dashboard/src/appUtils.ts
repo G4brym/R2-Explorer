@@ -13,8 +13,21 @@ type ListPage = {
 };
 
 /** Message of anything that was thrown. */
-export const messageOf = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
+export function messageOf(error: unknown): string {
+	// The answer of the server says what is wrong, in one of these formats
+	const { data } =
+		(error as { response?: { data?: any } } | undefined)?.response ?? {};
+	const text =
+		typeof data === "string"
+			? data
+			: (data?.errors?.[0]?.message ??
+				data?.error?.message ??
+				data?.msg ??
+				data?.error);
+	if (typeof text === "string" && text && text.length < 300 && text[0] !== "<")
+		return text;
+	return error instanceof Error ? error.message : String(error);
+}
 export const statusOf = (error: unknown) =>
 	(error as { response?: { status?: number } } | undefined)?.response?.status;
 
@@ -57,7 +70,11 @@ export async function retryWithBackoff<T>(
 		} catch (error) {
 			lastError = error instanceof Error ? error : new Error(String(error));
 
-			if (attempt === maxAttempts) {
+			// The same request would be refused again
+			const status = statusOf(error) ?? 0;
+			const refused =
+				status >= 400 && status < 500 && ![408, 429].includes(status);
+			if (attempt === maxAttempts || refused) {
 				throw lastError;
 			}
 
@@ -128,6 +145,18 @@ export const encode = (key: string) => {
 export const decode = (key: string) => {
 	return decodeURIComponent(escape(atob(key)));
 };
+
+/** Folder in the address, "" for the root. */
+export function folderOf(params: Record<string, string | string[]>) {
+	const folder = String(params.folder ?? "");
+	if (!folder || folder === ROOT_FOLDER) return "";
+	try {
+		return decode(folder);
+	} catch {
+		// The layout shows that this address is invalid
+		return "";
+	}
+}
 
 export const apiHandler = {
 	createFolder: (key: string, bucket: string) => {
@@ -233,7 +262,14 @@ export const apiHandler = {
 		key: string,
 		bucket: string,
 		callback?: OnProgress,
-		metadata: { httpMetadata?: Metadata; customMetadata?: Metadata } = {},
+		metadata: {
+			httpMetadata?: Metadata;
+			customMetadata?: Metadata;
+			/** Answers 409 instead of replacing a file. */
+			createOnly?: boolean;
+			/** Answers 409 when the file is no longer this version. */
+			etag?: string;
+		} = {},
 	) => {
 		return await retryWithBackoff(
 			async () => {
@@ -249,6 +285,8 @@ export const apiHandler = {
 						customMetadata: metadata.customMetadata
 							? encode(JSON.stringify(metadata.customMetadata))
 							: undefined,
+						createOnly: metadata.createOnly ? "true" : undefined,
+						etag: metadata.etag,
 					},
 					headers: {
 						"Content-Type": "multipart/form-data",

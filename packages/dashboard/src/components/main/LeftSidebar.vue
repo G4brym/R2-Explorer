@@ -2,7 +2,7 @@
   <div class="sidebar-content">
     <div class="side-heading">Workspace</div>
     <button class="create-btn" v-if="mainStore.canWrite(selectedBucket,folder) && selectedApp==='files'" @click="creating=!creating" :aria-expanded="creating"><Plus/>New<ChevronDown class="ml-auto"/></button>
-    <button class="create-btn" v-else-if="mainStore.canWrite(selectedBucket,folder)" @click="$bus.emit(selectedApp==='notes'?'newNote':'uploadPhotos');$emit('navigate')"><Plus/>{{selectedApp==='notes'?'New note':'Upload photos'}}</button>
+    <button class="create-btn" v-else-if="canUseApp" @click="$bus.emit(selectedApp==='notes'?'newNote':'uploadPhotos');$emit('navigate')"><Plus/>{{selectedApp==='notes'?'New note':'Upload photos'}}</button>
     <div v-else class="read-only"><LockKeyhole/>Read only</div>
     <div v-if="creating" class="menu create-menu" @click="creating=false" @keydown.esc="creating=false">
       <button @click="newFile"><FilePlus/>New File</button><button @click="newFolder"><FolderPlus/>New Folder</button>
@@ -48,7 +48,7 @@ import {
 	Star,
 	Upload,
 } from "lucide-vue-next";
-import { ROOT_FOLDER, decode } from "src/appUtils";
+import { folderOf } from "src/appUtils";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
@@ -165,10 +165,21 @@ export default defineComponent({
 			].filter((app) => !!app);
 		},
 		folder() {
-			const path = this.$route.params.folder;
-			return this.selectedApp === "files" && path && path !== ROOT_FOLDER
-				? decode(String(path))
-				: "";
+			return this.selectedApp === "files" ? folderOf(this.$route.params) : "";
+		},
+		/** Apps have their own folders, the root can be read only. */
+		canUseApp() {
+			if (this.selectedApp === "files") return false;
+			const { notes } = this.mainStore.config.apps ?? {};
+			if (this.selectedApp === "notes")
+				return this.mainStore.canWrite(
+					this.selectedBucket,
+					(notes || undefined)?.folder ?? "Notes/",
+				);
+			const rules = this.mainStore.buckets.find(
+				({ name }) => name === this.selectedBucket,
+			);
+			return !this.mainStore.apiReadonly && rules?.writePrefixes?.length !== 0;
 		},
 		selectedBucket: function () {
 			return this.$route.params.bucket as string;

@@ -21,6 +21,11 @@ export function renderNote(text: string) {
 		image.setAttribute("data-src", src);
 	}
 	for (const link of clean.querySelectorAll("a")) {
+		const href = link.getAttribute("href") ?? "";
+		if (href && !/^([a-z][a-z\d+.-]*:|\/\/|#)/i.test(href)) {
+			link.setAttribute("data-path", href.replace(/[?#].*$/, ""));
+			continue;
+		}
 		link.setAttribute("target", "_blank");
 		link.setAttribute("rel", "noopener noreferrer");
 	}
@@ -30,6 +35,8 @@ export function renderNote(text: string) {
 	}
 	return clean.innerHTML;
 }
+
+export const isNotePath = (key: string) => /[^/]\.md$/i.test(key);
 
 /** Bucket key of a path written in a note, null when it leaves the bucket. */
 export function resolvePath(noteKey: string, path: string) {
