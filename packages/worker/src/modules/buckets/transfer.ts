@@ -93,8 +93,14 @@ export async function transfer(
 const longEntry = "~long";
 const maxKeyBytes = 1024;
 
+/** Looks like a UUID, but sorts the newest first: R2 lists by name. */
+function trashId() {
+	const time = (0xffffffffffff - Date.now()).toString(16).padStart(12, "0");
+	return `${time.slice(0, 8)}-${time.slice(8)}${crypto.randomUUID().slice(13)}`;
+}
+
 export async function moveToTrash(bucket: R2Bucket, key: string) {
-	const entry = trashPrefix + crypto.randomUUID();
+	const entry = trashPrefix + trashId();
 	const target = `${entry}/${key}`;
 	if (new TextEncoder().encode(target).length <= maxKeyBytes)
 		return transfer(bucket, key, target, true);

@@ -108,6 +108,8 @@ describe("LeftSidebar", () => {
 				initialRoute: "/my-bucket/files",
 			});
 			expect(w.vm.isUpdateAvailable("2.0.0", "1.0.0")).toBe(false);
+			expect(w.vm.isUpdateAvailable("2.0.0-beta.3", "2.0.0")).toBe(true);
+			expect(w.vm.isUpdateAvailable("2.0.0-beta.3", "1.3.0")).toBe(false);
 		});
 	});
 });

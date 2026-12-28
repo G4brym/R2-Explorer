@@ -433,3 +433,17 @@ it("imports links created by version 1 after going back", async () => {
 	expect((await list()).sort()).toEqual(["first", "second"]);
 	vi.restoreAllMocks();
 });
+
+it("lists the last deleted files first", async () => {
+	const names = ["a", "b", "c"];
+	for (const key of names) {
+		await bucket.put(key, key);
+		await call(`${api}/delete`, "POST", { key: btoa(key) });
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	const { items } = await (await call(`${api}/trash`)).json<{
+		items: { id: string; key: string }[];
+	}>();
+	expect(items.map((item) => item.key)).toEqual(["c", "b", "a"]);
+	expect(items[0].id).toMatch(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\//);
+});

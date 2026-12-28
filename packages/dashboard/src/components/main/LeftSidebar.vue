@@ -143,20 +143,15 @@ export default defineComponent({
 			});
 		},
 		isUpdateAvailable: (currentVersion: string, latestVersion: string) => {
-			// Split versions into parts and convert to numbers
-			const current = currentVersion.split(".").map(Number);
-			const latest = latestVersion.split(".").map(Number);
-
-			// Compare major version
-			if (latest[0] > current[0]) return true;
-			if (latest[0] < current[0]) return false;
-
-			// Compare minor version
-			if (latest[1] > current[1]) return true;
-			if (latest[1] < current[1]) return false;
-
-			// Compare patch version
-			if (latest[2] > current[2]) return true;
+			const parse = (version: string) => {
+				const [numbers, beta] = version.split("-");
+				// A final version is newer than its betas
+				return [...numbers.split(".").map(Number), beta ? 0 : 1];
+			};
+			const current = parse(currentVersion);
+			const latest = parse(latestVersion);
+			for (const [i, part] of latest.entries())
+				if (part !== current[i]) return part > current[i];
 
 			return false;
 		},
