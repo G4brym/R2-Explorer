@@ -6,6 +6,8 @@
  * so it silently corrupts archives over 4 GiB or 65535 entries.
  */
 
+type Entry = { path: string; size?: number; modified?: string | number | Date };
+
 const MAX_U16 = 0xffff;
 const MAX_U32 = 0xffffffff;
 // Entries declared at or above this size get ZIP64 fields. Kept well below the
@@ -20,7 +22,8 @@ const CRC_TABLE = new Uint32Array(256).map((_, n) => {
 	return n >>> 0;
 });
 
-function updateCrc(crc, bytes) {
+function updateCrc(start: number, bytes: Uint8Array) {
+	let crc = start;
 	for (let i = 0; i < bytes.length; i++) {
 		crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xff];
 	}
@@ -28,7 +31,7 @@ function updateCrc(crc, bytes) {
 }
 
 /** Little-endian record; fields are [byteLength, value] pairs. */
-function record(...fields) {
+function record(...fields: [length: number, value: number][]) {
 	const bytes = new Uint8Array(fields.reduce((sum, [len]) => sum + len, 0));
 	const view = new DataView(bytes.buffer);
 	let pos = 0;
@@ -46,8 +49,8 @@ function record(...fields) {
 	return bytes;
 }
 
-function dosDateTime(value) {
-	let date = new Date(value);
+function dosDateTime(value?: Entry["modified"]) {
+	let date = new Date(value ?? Number.NaN);
 	if (!(date.getFullYear() >= 1980 && date.getFullYear() <= 2107)) {
 		date = new Date(1980, 0, 1);
 	}
@@ -63,19 +66,18 @@ function dosDateTime(value) {
 	};
 }
 
-/**
- * @param {Array<{path: string, size?: number, modified?: any}>} entries
- *   Paths ending in "/" are written as directories.
- * @param {(entry) => Promise<ReadableStream<Uint8Array>>} open
- * @param {(chunk: Uint8Array) => Promise<void>} write awaited (backpressure)
- */
-export async function writeZip(entries, open, write) {
+/** Paths ending in "/" are directories. `write` is awaited, for backpressure. */
+export async function writeZip<T extends Entry>(
+	entries: T[],
+	open: (entry: T) => Promise<ReadableStream<Uint8Array>>,
+	write: (chunk: Uint8Array<ArrayBuffer>) => Promise<unknown>,
+) {
 	const encoder = new TextEncoder();
-	const central = [];
+	const central: Uint8Array[] = [];
 	let offset = 0;
 
-	const emit = async (bytes) => {
-		await write(bytes);
+	const emit = async (bytes: Uint8Array) => {
+		await write(bytes as Uint8Array<ArrayBuffer>);
 		offset += bytes.length;
 	};
 
@@ -134,7 +136,7 @@ export async function writeZip(entries, open, write) {
 		}
 
 		const bigOffset = start >= MAX_U32;
-		const extra = [];
+		const extra: [number, number][] = [];
 		if (zip64) extra.push([8, size], [8, size]);
 		if (bigOffset) extra.push([8, start]);
 		const extraLength = extra.length * 8;
@@ -176,7 +178,7 @@ export async function writeZip(entries, open, write) {
 		count >= MAX_U16 ||
 		start >= MAX_U32 ||
 		size >= MAX_U32 ||
-		entries.some((entry) => entry.size >= ZIP64_THRESHOLD);
+		entries.some((entry) => (entry.size ?? 0) >= ZIP64_THRESHOLD);
 	if (needsZip64) {
 		const end = offset;
 		await emit(
@@ -209,10 +211,10 @@ export async function writeZip(entries, open, write) {
 	);
 }
 
-const baseName = (key) => key.replace(/\/$/, "").split("/").pop();
+const baseName = (key: string) => key.replace(/\/$/, "").split("/").pop() ?? "";
 
 /** Make an object key safe to extract on any OS (no "..", "\" or empty parts). */
-function safePath(path) {
+function safePath(path: string) {
 	const isDir = path.endsWith("/");
 	const parts = (isDir ? path.slice(0, -1) : path)
 		.split("/")
@@ -223,7 +225,7 @@ function safePath(path) {
 }
 
 /** ZIP path of an object that was selected through `row`. */
-export function entryPath(row, key) {
+export function entryPath(row: { key: string; type: string }, key: string) {
 	const name = baseName(row.key);
 	return safePath(
 		row.type === "folder" ? `${name}/${key.slice(row.key.length)}` : name,
@@ -231,21 +233,21 @@ export function entryPath(row, key) {
 }
 
 /** Rename files whose path is already taken by another file or a directory. */
-export function dedupePaths(entries) {
-	const dirs = new Set();
+export function dedupePaths<T extends Entry>(entries: T[]): T[] {
+	const dirs = new Set<string>();
 	for (const { path } of entries) {
 		for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) {
 			dirs.add(path.slice(0, i));
 		}
 	}
-	const used = new Set();
-	const result = [];
+	const used = new Set<string>();
+	const result: T[] = [];
 	for (const entry of entries) {
 		let { path } = entry;
 		if (path.endsWith("/")) {
 			if (used.has(path)) continue;
 		} else {
-			const [, stem, ext] = path.match(/^(.*?[^/])(\.[^./]*)?$/s);
+			const [, stem, ext] = path.match(/^(.*?[^/])(\.[^./]*)?$/s) ?? [];
 			for (let n = 1; used.has(path) || dirs.has(path); n++) {
 				path = `${stem} (${n})${ext || ""}`;
 			}
@@ -257,7 +259,7 @@ export function dedupePaths(entries) {
 }
 
 /** Suggested file name for the archive. */
-export function zipName(bucket, rows) {
+export function zipName(bucket: string, rows: { key: string }[]) {
 	const name = (rows.length === 1 ? baseName(rows[0].key) : bucket)
 		// biome-ignore lint/suspicious/noControlCharactersInRegex: must be removed
 		.replace(/[\u0000-\u001f\\/:*?"<>|~%]/g, "_")

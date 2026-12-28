@@ -11,7 +11,7 @@
         <section class="section pt-0">
           <UiField dense v-model="newFileName" autofocus
                    lazy-rules
-                   :rules="[ val => val && val.length > 0 || 'Please type something']" />
+                   :rules="[ (val: string) => val && val.length > 0 || 'Please type something']" />
         </section>
 
         <footer align="right" class="actions text-primary">
@@ -23,8 +23,9 @@
   </UiModal>
 </template>
 
-<script>
-import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+<script lang="ts">
+import { ROOT_FOLDER, apiHandler, decode, messageOf } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
@@ -43,29 +44,25 @@ export default defineComponent({
 		},
 		onSubmit: async function () {
 			this.loading = true;
-
+			try {
+				await this.create();
+				this.cancel();
+				this.$bus.emit("fetchFiles");
+			} catch (error) {
+				this.loading = false;
+				feedback.notify({
+					type: "negative",
+					message: `Could not create the file: ${messageOf(error)}`,
+				});
+			}
+		},
+		create: async function () {
 			const newFile = new Blob([""], { type: "text/plain" });
 			await apiHandler.uploadObjects(
 				newFile,
 				this.selectedFolder + this.newFileName.replace(/^\/+/, ""),
 				this.selectedBucket,
 			);
-
-			this.$bus.emit("fetchFiles");
-
-			// TODO: open the new file in preview and edit mode
-			// await this.$router.push({
-			//   name: "files-file",
-			//   params: {
-			//     bucket: this.$route.params.bucket,
-			//     folder: this.$route.params.folder || ROOT_FOLDER,
-			//     file: encode(this.newFileName)
-			//   }
-			// });
-
-			this.loading = false;
-			this.modal = false;
-			this.newFileName = "";
 		},
 		open: function () {
 			this.modal = true;
@@ -73,14 +70,14 @@ export default defineComponent({
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
 			if (
 				this.$route.params.folder &&
 				this.$route.params.folder !== ROOT_FOLDER
 			) {
-				return decode(this.$route.params.folder);
+				return decode(this.$route.params.folder as string);
 			}
 			return "";
 		},

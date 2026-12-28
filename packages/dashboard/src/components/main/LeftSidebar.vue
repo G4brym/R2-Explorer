@@ -5,7 +5,7 @@
     <button class="create-btn" v-else-if="mainStore.canWrite(selectedBucket,folder)" @click="$bus.emit(selectedApp==='notes'?'newNote':'uploadPhotos');$emit('navigate')"><Plus/>{{selectedApp==='notes'?'New note':'Upload photos'}}</button>
     <div v-else class="read-only"><LockKeyhole/>Read only</div>
     <div v-if="creating" class="menu create-menu" @click="creating=false" @keydown.esc="creating=false">
-      <button @click="$refs.createFile.open()"><FilePlus/>New File</button><button @click="$refs.createFolder.open()"><FolderPlus/>New Folder</button>
+      <button @click="newFile"><FilePlus/>New File</button><button @click="newFolder"><FolderPlus/>New Folder</button>
       <hr/><button @click="$bus.emit('openFilesUploader')"><Upload/>Upload Files</button><button @click="$bus.emit('openFoldersUploader')"><FolderUp/>Upload Folders</button>
     </div>
     <nav @click="$emit('navigate')">
@@ -25,7 +25,7 @@
   <AccessTokens v-model="tokensOpen"/>
   <create-folder ref="createFolder"/><create-file ref="createFile"/>
 </template>
-<script>
+<script lang="ts">
 import CreateFile from "components/files/CreateFile.vue";
 import CreateFolder from "components/files/CreateFolder.vue";
 import RecycleBin from "components/files/RecycleBin.vue";
@@ -80,10 +80,6 @@ export default defineComponent({
 		RecycleBin,
 	},
 	mounted() {
-		this.dismiss = (event) => {
-			if (!event.target.closest(".create-menu,.create-btn"))
-				this.creating = false;
-		};
 		document.addEventListener("pointerdown", this.dismiss);
 		this.$bus.on("newFolder", this.newFolder);
 		this.$bus.on("newFile", this.newFile);
@@ -98,6 +94,10 @@ export default defineComponent({
 		this.$bus.off("tokens", this.showTokens);
 	},
 	methods: {
+		dismiss(event: Event) {
+			if (!(event.target as Element).closest(".create-menu,.create-btn"))
+				this.creating = false;
+		},
 		async checkUpdates() {
 			try {
 				const resp = await fetch(
@@ -120,10 +120,10 @@ export default defineComponent({
 		},
 
 		newFolder() {
-			this.$refs.createFolder.open();
+			(this.$refs.createFolder as InstanceType<typeof CreateFolder>).open();
 		},
 		newFile() {
-			this.$refs.createFile.open();
+			(this.$refs.createFile as InstanceType<typeof CreateFile>).open();
 		},
 		showTokens() {
 			this.tokensOpen = true;
@@ -135,14 +135,14 @@ export default defineComponent({
 		gotoFiles: function () {
 			this.changeApp("files");
 		},
-		changeApp: function (app, view) {
+		changeApp: function (app: string, view?: string) {
 			this.$router.push({
 				name: `${app}-home`,
 				query: view ? { view } : {},
 				params: { bucket: this.selectedBucket },
 			});
 		},
-		isUpdateAvailable: (currentVersion, latestVersion) => {
+		isUpdateAvailable: (currentVersion: string, latestVersion: string) => {
 			// Split versions into parts and convert to numbers
 			const current = currentVersion.split(".").map(Number);
 			const latest = latestVersion.split(".").map(Number);
@@ -167,19 +167,19 @@ export default defineComponent({
 			return [
 				photos && { label: "Photos", name: "photos", icon: Images },
 				notes && { label: "Notes", name: "notes", icon: NotebookPen },
-			].filter(Boolean);
+			].filter((app) => !!app);
 		},
 		folder() {
 			const path = this.$route.params.folder;
 			return this.selectedApp === "files" && path && path !== ROOT_FOLDER
-				? decode(path)
+				? decode(String(path))
 				: "";
 		},
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedApp: function () {
-			return this.$route.name?.split("-")[0] || "files";
+			return String(this.$route.name ?? "files").split("-")[0];
 		},
 	},
 	setup() {

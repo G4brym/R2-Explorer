@@ -70,31 +70,39 @@
   </UiModal>
 </template>
 
-<script>
-import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+<script lang="ts">
+import { apiHandler, messageOf, statusOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
-import { useMainStore } from "stores/main-store";
+import type { Row } from "src/types";
 import { defineComponent } from "vue";
+
+type Pair = { key: string; value: unknown };
+type Transfer = (
+	bucket: string,
+	key: string,
+	target: string,
+	replace: boolean,
+) => Promise<unknown>;
 
 export default defineComponent({
 	name: "FileOptions",
 	data: () => ({
-		row: null,
-		deleteFolderContents: [],
+		row: null as Row | null,
+		deleteFolderContents: [] as { key: string }[],
 		deleteModal: false,
 		// Bucket of `row`, the route can change while a popup is open
-		bucket: null,
+		bucket: "",
 		request: 0,
 		renameModal: false,
 		updateMetadataModal: false,
-		deleteFolderInnerFilesCount: null,
+		deleteFolderInnerFilesCount: null as number | null,
 		renameInput: "",
-		updateCustomMetadata: [],
-		updateHttpMetadata: [],
+		updateCustomMetadata: [] as Pair[],
+		updateHttpMetadata: [] as Pair[],
 		loading: false,
 	}),
 	methods: {
-		deleteObject: async function (row) {
+		deleteObject: async function (row: Row) {
 			this.reset();
 			const request = this.request;
 			const bucket = this.selectedBucket;
@@ -113,19 +121,19 @@ export default defineComponent({
 				this.reset();
 				this.q.notify({
 					type: "negative",
-					message: `Could not list ${row.name}: ${error.message}`,
+					message: `Could not list ${row.name}: ${messageOf(error)}`,
 				});
 			}
 		},
-		renameObject: async function (row) {
+		renameObject: async function (row: Row) {
 			this.reset();
 			this.renameModal = true;
 			this.bucket = this.selectedBucket;
 			this.row = row;
 			// `name` can be a path in search results, favorites and recent files
-			this.renameInput = row.key.split("/").pop();
+			this.renameInput = row.key.split("/").pop() ?? "";
 		},
-		updateMetadataObject: async function (row) {
+		updateMetadataObject: async function (row: Row) {
 			this.reset();
 			const request = this.request;
 			this.updateMetadataModal = true;
@@ -143,11 +151,11 @@ export default defineComponent({
 				this.reset();
 				this.q.notify({
 					type: "negative",
-					message: `Could not load the metadata: ${error.message}`,
+					message: `Could not load the metadata: ${messageOf(error)}`,
 				});
 			}
 		},
-		fillMetadata: function (row) {
+		fillMetadata: function (row: Row) {
 			if (row.httpMetadata) {
 				this.updateHttpMetadata = Object.entries(row.httpMetadata).map(
 					([key, value]) => {
@@ -163,7 +171,7 @@ export default defineComponent({
 				);
 			}
 		},
-		generateCopyName: (key, isFolder) => {
+		generateCopyName: (key: string, isFolder: boolean) => {
 			if (isFolder) {
 				const base = key.replace(/\/$/, "");
 				return `${base} (copy)/`;
@@ -175,7 +183,7 @@ export default defineComponent({
 			}
 			return `${key} (copy)`;
 		},
-		duplicateObject: async function (row) {
+		duplicateObject: async function (row: Row) {
 			// The user can navigate to another bucket while this runs
 			const bucket = this.selectedBucket;
 			if (row.type === "folder") {
@@ -183,7 +191,6 @@ export default defineComponent({
 				const destPrefix = this.generateCopyName(sourcePrefix, true);
 
 				const notif = this.q.notify({
-					group: false,
 					spinner: true,
 					message: "Duplicating folder...",
 					caption: "0%",
@@ -211,7 +218,7 @@ export default defineComponent({
 						type: "negative",
 						spinner: false,
 						caption: "",
-						message: `Could not duplicate the folder: ${error.message}`,
+						message: `Could not duplicate the folder: ${messageOf(error)}`,
 						timeout: 5000,
 					});
 					this.$bus.emit("fetchFiles");
@@ -219,7 +226,6 @@ export default defineComponent({
 				}
 
 				notif({
-					icon: "done",
 					spinner: false,
 					caption: skipped ? `${skipped} files skipped` : "100%",
 					message: "Folder duplicated!",
@@ -237,8 +243,6 @@ export default defineComponent({
 				)
 					return;
 				this.q.notify({
-					group: false,
-					icon: "done",
 					spinner: false,
 					message: "File duplicated!",
 					timeout: 2500,
@@ -247,7 +251,13 @@ export default defineComponent({
 
 			this.$bus.emit("fetchFiles");
 		},
-		async transferFile(action, bucket, key, target) {
+		async transferFile(
+			action: Transfer,
+			bucket: string,
+			key: string,
+			destination: string,
+		) {
+			let target = destination;
 			if (key === target) return false;
 			let replace = false;
 			for (;;) {
@@ -256,22 +266,22 @@ export default defineComponent({
 					return true;
 				} catch (error) {
 					if (
-						error.response?.status !== 409 ||
-						error.response?.data !== "Destination already exists"
+						statusOf(error) !== 409 ||
+						(error as { response?: { data?: unknown } }).response?.data !==
+							"Destination already exists"
 					) {
 						this.q.notify({
 							type: "negative",
-							message: `Could not transfer ${key}: ${error.message}`,
+							message: `Could not transfer ${key}: ${messageOf(error)}`,
 						});
 						return false;
 					}
-					const choice = await new Promise((resolve) =>
+					const choice = await new Promise<string>((resolve) =>
 						this.q
 							.dialog({
 								title: "Name conflict",
 								message: `${target} already exists`,
 								options: {
-									type: "radio",
 									model: "skip",
 									items: [
 										{ label: "Skip", value: "skip" },
@@ -279,9 +289,8 @@ export default defineComponent({
 										{ label: "Replace", value: "replace" },
 									],
 								},
-								cancel: true,
 							})
-							.onOk(resolve)
+							.onOk((value) => resolve(value))
 							.onDismiss(() => resolve("skip")),
 					);
 					if (choice === "skip") return false;
@@ -295,13 +304,14 @@ export default defineComponent({
 				return;
 			}
 
-			const request = this.request;
+			const { request, row } = this;
+			if (!row) return;
 			this.loading = true;
 			const renamed = await this.transferFile(
 				apiHandler.renameObject,
 				this.bucket,
-				this.row.key,
-				this.row.key
+				row.key,
+				row.key
 					.split("/")
 					.slice(0, -1)
 					.concat(this.renameInput.replace(/^\/+/, ""))
@@ -313,22 +323,21 @@ export default defineComponent({
 			if (request === this.request) this.reset();
 			if (!renamed) return;
 			this.q.notify({
-				group: false,
-				icon: "done", // we add an icon
 				spinner: false, // we reset the spinner setting so the icon can be displayed
 				message: "File renamed!",
 				timeout: 2500, // we will timeout it in 2.5s
 			});
 		},
 		updateConfirm: async function () {
-			const request = this.request;
-			const entries = (list) =>
+			const { request, row } = this;
+			if (!row) return;
+			const entries = (list: Pair[]) =>
 				Object.fromEntries(list.map(({ key, value }) => [key, value]));
 			this.loading = true;
 			try {
 				await apiHandler.updateMetadata(
 					this.bucket,
-					this.row.key,
+					row.key,
 					entries(this.updateCustomMetadata),
 					entries(this.updateHttpMetadata),
 				);
@@ -336,15 +345,13 @@ export default defineComponent({
 				if (request === this.request) this.loading = false;
 				this.q.notify({
 					type: "negative",
-					message: `Could not save the metadata: ${error.message}`,
+					message: `Could not save the metadata: ${messageOf(error)}`,
 				});
 				return;
 			}
 			this.$bus.emit("fetchFiles");
 			if (request === this.request) this.reset();
 			this.q.notify({
-				group: false,
-				icon: "done", // we add an icon
 				spinner: false, // we reset the spinner setting so the icon can be displayed
 				message: "File Updated!",
 				timeout: 2500, // we will timeout it in 2.5s
@@ -354,6 +361,7 @@ export default defineComponent({
 			// Closing the popup resets the properties
 			const bucket = this.bucket;
 			const row = this.row;
+			if (!row) return;
 			const folder = row.type === "folder";
 			if (folder && this.deleteFolderInnerFilesCount === null) return;
 			const keys = [
@@ -363,7 +371,6 @@ export default defineComponent({
 			this.reset();
 
 			const notif = this.q.notify({
-				group: false,
 				spinner: true,
 				message: folder ? "Deleting files..." : "Deleting file...",
 				caption: folder ? "0%" : "",
@@ -376,7 +383,6 @@ export default defineComponent({
 						notif({ caption: `${Math.floor((i * 100) / keys.length)}%` });
 				}
 				notif({
-					icon: "done",
 					spinner: false,
 					caption: folder ? "100%" : "",
 					message: folder ? "Folder deleted!" : "File deleted!",
@@ -387,7 +393,7 @@ export default defineComponent({
 					type: "negative",
 					spinner: false,
 					caption: "",
-					message: `Could not delete ${row.name}: ${error.message}`,
+					message: `Could not delete ${row.name}: ${messageOf(error)}`,
 					timeout: 5000,
 				});
 			}
@@ -403,7 +409,7 @@ export default defineComponent({
 			this.updateCustomMetadata = [];
 			this.updateHttpMetadata = [];
 			this.row = null;
-			this.bucket = null;
+			this.bucket = "";
 			this.deleteFolderInnerFilesCount = null;
 			this.deleteFolderContents = [];
 		},
@@ -416,21 +422,11 @@ export default defineComponent({
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
-		},
-		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder);
-			}
-			return "";
+			return this.$route.params.bucket as string;
 		},
 	},
 	setup() {
 		return {
-			mainStore: useMainStore(),
 			q: feedback,
 		};
 	},

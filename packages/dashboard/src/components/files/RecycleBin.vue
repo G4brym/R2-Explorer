@@ -10,22 +10,24 @@
     <footer class="actions"><UiAction v-if="cursor" flat label="More" @click="load(cursor)" :disable="busy"/><span class="grow"/><UiAction flat label="Close" data-dismiss/></footer>
   </article></UiModal>
 </template>
-<script setup>
+<script setup lang="ts">
 import { api } from "boot/axios";
 import { Trash2 } from "lucide-vue-next";
+import { statusOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { computed, ref } from "vue";
-const props = defineProps({ bucket: String });
-const emit = defineEmits(["restored"]);
+type Item = { id: string; key: string; deleted: string };
+const props = defineProps<{ bucket: string }>();
+const emit = defineEmits<{ restored: [] }>();
 const q = feedback;
 const days = computed(() => useMainStore().config.recycleBinDays ?? 30);
 const open = ref(false);
-const items = ref([]);
-const cursor = ref(null);
+const items = ref<Item[]>([]);
+const cursor = ref<string | null>(null);
 const busy = ref(false);
 const url = `/buckets/${props.bucket}/trash`;
-async function load(next) {
+async function load(next?: string) {
 	busy.value = true;
 	try {
 		const { data } = await api.get(url, { params: { cursor: next } });
@@ -38,7 +40,7 @@ async function load(next) {
 		busy.value = false;
 	}
 }
-function purge({ id, key }) {
+function purge({ id, key }: Item) {
 	q.dialog({
 		title: "Delete forever",
 		message: `"${key}" can't be recovered after this.`,
@@ -54,7 +56,7 @@ function purge({ id, key }) {
 		}
 	});
 }
-async function restore({ id }) {
+async function restore({ id }: Item) {
 	busy.value = true;
 	try {
 		await api.post(url, { id });
@@ -64,7 +66,7 @@ async function restore({ id }) {
 		q.notify({
 			type: "negative",
 			message:
-				e.response?.status === 409
+				statusOf(e) === 409
 					? "Name conflict: restore skipped"
 					: "Restore failed",
 		});

@@ -1,8 +1,9 @@
 import MainLayout from "layouts/MainLayout.vue";
 import HomePage from "pages/HomePage.vue";
 import FilesFolderPage from "pages/files/FilesFolderPage.vue";
+import type { RouteLocation, RouteRecordRaw } from "vue-router";
 
-const routes = [
+const routes: RouteRecordRaw[] = [
 	{
 		path: "/auth",
 		component: () => import("layouts/AuthLayout.vue"),
@@ -58,7 +59,7 @@ const routes = [
 			// backwards compatibility
 			{
 				path: "/storage/:bucket",
-				redirect: (to) => {
+				redirect: (to: RouteLocation) => {
 					return {
 						name: "files-home",
 						params: {
@@ -69,7 +70,7 @@ const routes = [
 			},
 			{
 				path: "/storage/:bucket/:folder",
-				redirect: (to) => {
+				redirect: (to: RouteLocation) => {
 					return {
 						name: "files-folder",
 						params: {
@@ -81,7 +82,7 @@ const routes = [
 			},
 			{
 				path: "/storage/:bucket/:folder/:file",
-				redirect: (to) => {
+				redirect: (to: RouteLocation) => {
 					return {
 						name: "files-file",
 						params: {

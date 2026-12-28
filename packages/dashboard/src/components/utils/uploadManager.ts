@@ -1,5 +1,5 @@
 import { api } from "boot/axios";
-import { encode } from "src/appUtils";
+import { encode, messageOf, statusOf } from "src/appUtils";
 import { reactive } from "vue";
 
 // Cloudflare limits request bodies to 100MB, anything bigger must be multipart
@@ -22,7 +22,46 @@ const PERSISTED_FIELDS = [
 	"parts",
 	"completion",
 	"createOnly",
-];
+] as const;
+
+type Part = { partNumber: number; etag: string };
+type Status =
+	| "queued"
+	| "uploading"
+	| "completing"
+	| "paused"
+	| "error"
+	| "needs-file"
+	| "cancelling";
+/** What survives a refresh. */
+type Saved = {
+	id: string;
+	user: string | null;
+	bucket: string;
+	key: string;
+	name: string;
+	size: number;
+	lastModified: number;
+	fingerprint?: string;
+	partSize: number;
+	uploadId: string | null;
+	parts: Part[];
+	completion: { previous: string | null } | null;
+	createOnly?: boolean;
+};
+export type UploadItem = Saved & {
+	file: File | null;
+	status: Status;
+	error: string;
+	persisted: boolean;
+	loaded: number;
+	speed: number;
+	samples: { now: number; loaded: number }[];
+	controller: AbortController | null;
+	task: Promise<boolean> | null;
+};
+export type Uploaded = { bucket: string; key: string; file: File };
+type NewUpload = { file: File; key: string; createOnly?: boolean };
 
 /**
  * Module level state, so uploads keep running while navigating between pages.
@@ -30,19 +69,19 @@ const PERSISTED_FIELDS = [
  * Item status: queued | uploading | completing | paused | error | needs-file |
  * cancelling. Finished uploads are removed from the list.
  */
-export const uploads = reactive({ items: /** @type {any[]} */ ([]) });
+export const uploads = reactive({ items: [] as UploadItem[] });
 
 // Pending uploads are only shown to the user that started them
-let currentUser = null;
+let currentUser: string | null = null;
 
-let onIdle = () => {};
-export function setOnIdle(callback) {
+let onIdle: (finished: number) => void = () => {};
+export function setOnIdle(callback: typeof onIdle) {
 	onIdle = callback;
 }
 
-const listeners = new Set();
+const listeners = new Set<(upload: Uploaded) => unknown>();
 /** Called with { bucket, key, file } after each file. Returns the way to stop. */
-export function onUploaded(callback) {
+export function onUploaded(callback: (upload: Uploaded) => unknown) {
 	listeners.add(callback);
 	return () => listeners.delete(callback);
 }
@@ -50,7 +89,7 @@ export function onUploaded(callback) {
 // ---------- Persistence: one localStorage entry per upload, so that tabs don't
 // overwrite each other. Only metadata is stored, never file contents.
 
-function save(item) {
+function save(item: UploadItem) {
 	const record = Object.fromEntries(
 		PERSISTED_FIELDS.map((field) => [field, item[field]]),
 	);
@@ -59,13 +98,15 @@ function save(item) {
 		item.persisted = true;
 	} catch (e) {
 		// Storage full or blocked: upload still works, but can't survive a refresh
-		console.warn(`Unable to persist upload ${item.name}: ${e.message}`);
+		console.warn(`Unable to persist upload ${item.name}: ${messageOf(e)}`);
 	}
 }
 
-function load(id) {
+function load(id: string): Saved | null {
 	try {
-		const record = JSON.parse(localStorage.getItem(STORAGE_PREFIX + id));
+		const record = JSON.parse(
+			localStorage.getItem(STORAGE_PREFIX + id) ?? "null",
+		);
 		return record?.uploadId &&
 			record.id === id &&
 			record.partSize > 0 &&
@@ -77,14 +118,14 @@ function load(id) {
 	}
 }
 
-function forget(item) {
+function forget(item: UploadItem) {
 	try {
 		localStorage.removeItem(STORAGE_PREFIX + item.id);
 	} catch {}
 	item.persisted = false;
 }
 
-function resetSession(item) {
+function resetSession(item: UploadItem) {
 	forget(item);
 	item.uploadId = null;
 	item.parts = [];
@@ -92,12 +133,14 @@ function resetSession(item) {
 	item.loaded = 0;
 }
 
-function removeItem(item) {
+function removeItem(item: UploadItem) {
 	const index = uploads.items.findIndex(({ id }) => id === item.id);
 	if (index !== -1) uploads.items.splice(index, 1);
 }
 
-function addItem(data) {
+function addItem(
+	data: Partial<UploadItem> & Omit<Saved, "uploadId" | "parts" | "completion">,
+) {
 	uploads.items.push({
 		file: null,
 		status: "queued",
@@ -118,7 +161,7 @@ function addItem(data) {
 }
 
 function restore() {
-	let ids = [];
+	let ids: string[] = [];
 	try {
 		ids = Object.keys(localStorage)
 			.filter((name) => name.startsWith(STORAGE_PREFIX))
@@ -138,11 +181,11 @@ function restore() {
 
 // ---------- Helpers
 
-function partBytes(item, partNumber) {
+function partBytes(item: Saved, partNumber: number) {
 	return Math.min(item.partSize, item.size - (partNumber - 1) * item.partSize);
 }
 
-function completedBytes(item) {
+function completedBytes(item: Saved) {
 	return item.parts.reduce(
 		(total, part) => total + partBytes(item, part.partNumber),
 		0,
@@ -150,7 +193,7 @@ function completedBytes(item) {
 }
 
 /** Hash of samples from the start, middle and end (cyrb53, not for security). */
-async function getFingerprint(file) {
+async function getFingerprint(file: File) {
 	let h1 = 0xdeadbeef;
 	let h2 = 0x41c6ce57;
 	for (const position of [0, file.size / 2, file.size - SAMPLE_SIZE]) {
@@ -164,7 +207,7 @@ async function getFingerprint(file) {
 	return `${(h1 >>> 0).toString(16)}-${(h2 >>> 0).toString(16)}`;
 }
 
-async function matches(item, file) {
+async function matches(item: UploadItem, file: File) {
 	return (
 		file.name === item.name &&
 		file.size === item.size &&
@@ -173,7 +216,7 @@ async function matches(item, file) {
 	);
 }
 
-function setLoaded(item, loaded) {
+function setLoaded(item: UploadItem, loaded: number) {
 	const now = Date.now();
 	// Progress goes back when a part is retried, start measuring again
 	if (loaded < item.loaded) item.samples = [];
@@ -187,12 +230,12 @@ function setLoaded(item, loaded) {
 		elapsed >= 500 ? ((item.loaded - first.loaded) * 1000) / elapsed : 0;
 }
 
-function throwIfAborted(signal) {
+function throwIfAborted(signal?: AbortSignal) {
 	if (signal?.aborted) throw new Error("Upload interrupted");
 }
 
-function wait(ms, signal) {
-	return new Promise((resolve) => {
+function wait(ms: number, signal?: AbortSignal) {
+	return new Promise<void>((resolve) => {
 		const timer = setTimeout(resolve, ms);
 		signal?.addEventListener("abort", () => {
 			clearTimeout(timer);
@@ -202,14 +245,17 @@ function wait(ms, signal) {
 }
 
 /** Retries network errors, timeouts, rate limits and server errors. */
-async function withRetry(operation, signal) {
+async function withRetry<T>(
+	operation: () => Promise<T>,
+	signal?: AbortSignal,
+): Promise<T> {
 	for (let attempt = 1; ; attempt++) {
 		throwIfAborted(signal);
 		try {
 			return await operation();
 		} catch (e) {
 			throwIfAborted(signal);
-			const status = e.response?.status;
+			const status = statusOf(e);
 			const retriable =
 				!status || status === 408 || status === 429 || status >= 500;
 			if (!retriable || attempt === MAX_ATTEMPTS) throw e;
@@ -218,19 +264,23 @@ async function withRetry(operation, signal) {
 	}
 }
 
-function errorMessage(e) {
-	const data = e.response?.data;
+function errorMessage(e: unknown): string {
+	// The format depends on what failed
+	const data = (e as any)?.response?.data;
 	return (
 		data?.msg ||
 		data?.error ||
 		data?.errors?.[0]?.message ||
 		(typeof data === "string" && data.length < 300 && data) ||
-		e.message
+		messageOf(e)
 	);
 }
 
 /** Prevents two tabs from working on the same upload. */
-function withLock(item, operation) {
+async function withLock<T>(
+	item: UploadItem,
+	operation: () => Promise<T>,
+): Promise<T> {
 	if (!navigator.locks) return operation();
 	return navigator.locks.request(
 		STORAGE_PREFIX + item.id,
@@ -244,11 +294,17 @@ function withLock(item, operation) {
 
 // ---------- Transfer
 
-function httpMetadata(file) {
+function httpMetadata(file: File) {
 	return encode(JSON.stringify({ contentType: file.type }));
 }
 
-function postBlob(path, blob, params, signal, onProgress) {
+function postBlob(
+	path: string,
+	blob: Blob,
+	params: object,
+	signal: AbortSignal,
+	onProgress: (loaded: number) => void,
+) {
 	return api.post(path, blob, {
 		params,
 		signal,
@@ -258,7 +314,7 @@ function postBlob(path, blob, params, signal, onProgress) {
 }
 
 /** Current version of the target object, null when it doesn't exist. */
-async function statTarget(item) {
+async function statTarget(item: UploadItem) {
 	try {
 		const { data } = await withRetry(() =>
 			api.get(
@@ -267,12 +323,12 @@ async function statTarget(item) {
 		);
 		return data?.uploaded ? { uploaded: data.uploaded, size: data.size } : null;
 	} catch (e) {
-		if (e.response?.status === 404) return null;
+		if (statusOf(e) === 404) return null;
 		throw e;
 	}
 }
 
-async function complete(item) {
+async function complete(item: UploadItem) {
 	item.status = "completing";
 	if (!item.completion) {
 		item.completion = { previous: (await statTarget(item))?.uploaded ?? null };
@@ -291,11 +347,11 @@ async function complete(item) {
 	} catch (e) {
 		// If the response of a successful complete was lost, retrying is rejected
 		// even though the object is already there
-		if ([400, 409].includes(e.response?.status)) {
+		if ([400, 409].includes(statusOf(e) ?? 0)) {
 			const target = await statTarget(item);
 			if (
 				target?.size === item.size &&
-				target.uploaded !== item.completion.previous
+				target.uploaded !== item.completion?.previous
 			) {
 				return;
 			}
@@ -304,8 +360,12 @@ async function complete(item) {
 	}
 }
 
-async function transferMultipart(item, signal) {
-	const { file, bucket } = item;
+async function transferMultipart(
+	item: UploadItem,
+	file: File,
+	signal: AbortSignal,
+) {
+	const { bucket } = item;
 	if (!item.fingerprint) item.fingerprint = await getFingerprint(file);
 
 	if (item.persisted) {
@@ -380,17 +440,21 @@ async function transferMultipart(item, signal) {
 	forget(item);
 }
 
-async function transferSingle(item, signal) {
+async function transferSingle(
+	item: UploadItem,
+	file: File,
+	signal: AbortSignal,
+) {
 	let attempts = 0;
 	const send = () => {
 		attempts++;
 		setLoaded(item, 0);
 		return postBlob(
 			`/buckets/${item.bucket}/upload`,
-			item.file,
+			file,
 			{
 				key: encode(item.key),
-				httpMetadata: httpMetadata(item.file),
+				httpMetadata: httpMetadata(file),
 				...(item.createOnly ? { createOnly: true } : {}),
 			},
 			signal,
@@ -401,13 +465,15 @@ async function transferSingle(item, signal) {
 		await withRetry(send, signal);
 	} catch (e) {
 		// The first attempt may have worked, with its response lost
-		if (e.response?.status !== 409 || attempts < 2) throw e;
+		if (statusOf(e) !== 409 || attempts < 2) throw e;
 		if ((await statTarget(item))?.size !== item.size) throw e;
 	}
 }
 
 /** Returns true when the upload finished. */
-async function run(item) {
+async function run(item: UploadItem) {
+	const { file } = item;
+	if (!file) return false;
 	const controller = new AbortController();
 	item.controller = controller;
 	item.status = "uploading";
@@ -418,10 +484,10 @@ async function run(item) {
 	try {
 		await withLock(item, () =>
 			item.size > item.partSize
-				? transferMultipart(item, controller.signal)
-				: transferSingle(item, controller.signal),
+				? transferMultipart(item, file, controller.signal)
+				: transferSingle(item, file, controller.signal),
 		);
-		const { bucket, key, file } = item;
+		const { bucket, key } = item;
 		removeItem(item);
 		for (const listener of listeners) listener({ bucket, key, file });
 		return true;
@@ -430,7 +496,7 @@ async function run(item) {
 		item.loaded = completedBytes(item);
 		// When aborted, status was already set by pause/cancel (or by a resume)
 		if (!controller.signal.aborted) {
-			console.error(`Unable to upload file ${item.name}: ${e.message}`);
+			console.error(`Unable to upload file ${item.name}: ${messageOf(e)}`);
 			item.status = "error";
 			item.error = errorMessage(e);
 		}
@@ -462,10 +528,10 @@ async function pump() {
 // ---------- Actions
 
 /** files: [{ file, key, createOnly }]. With `createOnly` nothing is replaced. */
-export async function enqueue(files, bucket) {
+export async function enqueue(files: NewUpload[], bucket: string) {
 	for (const { file, key, createOnly } of files) {
 		// Selecting the same file again continues the existing upload
-		let existing = null;
+		let existing: UploadItem | null = null;
 		for (const item of uploads.items) {
 			if (
 				item.bucket === bucket &&
@@ -506,7 +572,7 @@ export async function enqueue(files, bucket) {
 }
 
 /** Continue an upload from before a refresh, only with the exact same file. */
-export async function attachFile(item, file) {
+export async function attachFile(item: UploadItem, file: File) {
 	const valid = await matches(item, file).catch(() => false);
 	if (item.status !== "needs-file") return;
 	if (!valid) {
@@ -519,21 +585,21 @@ export async function attachFile(item, file) {
 	pump();
 }
 
-export function pause(item) {
+export function pause(item: UploadItem) {
 	if (!["queued", "uploading"].includes(item.status)) return;
 	item.status = "paused";
 	item.controller?.abort();
 }
 
 /** Also used to retry after an error. */
-export function resume(item) {
+export function resume(item: UploadItem) {
 	if (!["paused", "error"].includes(item.status)) return;
 	item.error = "";
 	item.status = item.file ? "queued" : "needs-file";
 	pump();
 }
 
-export async function cancel(item) {
+export async function cancel(item: UploadItem) {
 	if (["completing", "cancelling"].includes(item.status)) return;
 	item.status = "cancelling";
 	item.error = "";
@@ -554,7 +620,7 @@ export async function cancel(item) {
 				);
 			} catch (e) {
 				// 400: R2 doesn't know this upload anymore, nothing left to clean up
-				if (e.response?.status !== 400) throw e;
+				if (statusOf(e) !== 400) throw e;
 			}
 			forget(item);
 		});
@@ -566,7 +632,7 @@ export async function cancel(item) {
 }
 
 /** Call on sign in and sign out. Interrupted uploads can be resumed later. */
-export function setUploadUser(username) {
+export function setUploadUser(username?: string | null) {
 	const user = username ?? null;
 	if (user === currentUser) return;
 	for (const item of uploads.items) pause(item);

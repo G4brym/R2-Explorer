@@ -104,33 +104,36 @@
   </UiModal>
 </template>
 
-<script>
-import { apiHandler } from "src/appUtils";
+<script lang="ts">
+import { apiHandler, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
+import type { Share } from "src/types";
 import { defineComponent } from "vue";
+
+type Target = { key: string; name: string; type?: string };
 
 export default defineComponent({
 	name: "ShareFile",
 	data: () => ({
-		row: null,
+		row: null as Target | null,
 		createShareModal: false,
 		request: 0,
 		manageSharesModal: false,
 		loading: false,
 		loadingShares: false,
-		expiresInHours: 0,
+		expiresInHours: 0 as number | null,
 		password: "",
 		maxDownloads: 0,
 		shareUrl: "",
 		shareId: "",
-		expiresAt: null,
-		shares: [],
-		editing: null,
+		expiresAt: undefined as number | undefined,
+		shares: [] as Share[],
+		editing: null as string | null,
 		removePassword: false,
-		cursor: null,
+		cursor: null as string | null,
 	}),
 	methods: {
-		openCreateShare: function (row) {
+		openCreateShare: function (row: Target) {
 			this.createShareModal = true;
 			this.row = row;
 		},
@@ -138,13 +141,13 @@ export default defineComponent({
 			this.manageSharesModal = true;
 			await this.loadShares();
 		},
-		editShare(row) {
+		editShare(row: Share) {
 			this.editing = row.shareId;
 			this.maxDownloads = row.maxDownloads || 0;
 			this.expiresInHours = null;
 			this.openCreateShare({ ...row, name: row.key });
 		},
-		loadShares: async function (cursor) {
+		loadShares: async function (cursor?: string | null) {
 			this.loadingShares = true;
 			try {
 				const response = await apiHandler.listShares(
@@ -159,27 +162,33 @@ export default defineComponent({
 				this.q.notify({
 					type: "negative",
 					message: "Failed to load shares",
-					caption: error.message,
+					caption: messageOf(error),
 				});
 			} finally {
 				this.loadingShares = false;
 			}
 		},
 		createShare: async function () {
+			const { row } = this;
+			if (!row) return;
 			this.loading = true;
 			const request = this.request;
 			try {
-				const options = {};
+				const options: {
+					shareId?: string;
+					password?: string;
+					expiresIn?: number;
+					maxDownloads?: number;
+				} = {};
+				const hours = Number(this.expiresInHours);
+				const typed = this.expiresInHours !== null;
 				if (this.editing) {
 					options.shareId = this.editing;
 					if (this.removePassword) options.password = "";
 				}
 
-				if (
-					this.expiresInHours > 0 ||
-					(this.editing && this.expiresInHours === 0)
-				) {
-					options.expiresIn = this.expiresInHours * 3600; // Convert hours to seconds
+				if (hours > 0 || (this.editing && typed && hours === 0)) {
+					options.expiresIn = hours * 3600; // Convert hours to seconds
 				}
 
 				if (this.password) {
@@ -193,7 +202,7 @@ export default defineComponent({
 
 				const response = await apiHandler.createShareLink(
 					this.selectedBucket,
-					this.row.key,
+					row.key,
 					options,
 				);
 
@@ -212,25 +221,22 @@ export default defineComponent({
 				this.q.notify({
 					type: "positive",
 					message: "Share link created!",
-					icon: "share",
 				});
 			} catch (error) {
 				this.q.notify({
 					type: "negative",
 					message: "Failed to create share link",
-					caption: error.response?.data?.message || error.message,
+					caption: messageOf(error),
 				});
 			} finally {
 				if (request === this.request) this.loading = false;
 			}
 		},
-		deleteShare: async function (share) {
+		deleteShare: async function (share: Share) {
 			this.q
 				.dialog({
 					title: "Revoke Share Link",
 					message: `Are you sure you want to revoke this share link for "${share.key}"?`,
-					cancel: true,
-					persistent: true,
 				})
 				.onOk(async () => {
 					try {
@@ -247,21 +253,28 @@ export default defineComponent({
 						this.q.notify({
 							type: "negative",
 							message: "Failed to revoke share link",
-							caption: error.message,
+							caption: messageOf(error),
 						});
 					}
 				});
 		},
-		copyToClipboard: function (text) {
-			navigator.clipboard.writeText(text);
+		copyToClipboard: async function (text: string) {
+			try {
+				await navigator.clipboard.writeText(text);
+			} catch {
+				this.q.notify({
+					type: "negative",
+					message: "Copy the link manually",
+				});
+				return;
+			}
 			this.q.notify({
 				type: "positive",
 				message: "Copied to clipboard!",
-				icon: "content_copy",
 				timeout: 1000,
 			});
 		},
-		formatExpiry: (timestamp) => new Date(timestamp).toLocaleString(),
+		formatExpiry: (timestamp: number) => new Date(timestamp).toLocaleString(),
 		resetCreate: function () {
 			this.request++;
 			this.createShareModal = false;
@@ -271,7 +284,7 @@ export default defineComponent({
 			this.maxDownloads = 0;
 			this.shareUrl = "";
 			this.shareId = "";
-			this.expiresAt = null;
+			this.expiresAt = undefined;
 			this.editing = null;
 			this.removePassword = false;
 			this.row = null;
@@ -291,7 +304,7 @@ export default defineComponent({
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 	},
 	setup() {

@@ -1,18 +1,11 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, Ellipsis, Star } from "lucide-vue-next";
+import type { Row } from "src/types";
 import { computed, onUnmounted, ref } from "vue";
 import { readPreference, savePreference } from "../../lib/utils";
 import FileIcon from "./FileIcon.vue";
 import MediaTile from "./MediaTile.vue";
-export type FileRow = {
-	key: string;
-	name: string;
-	type: "folder" | "file";
-	size: string;
-	sizeRaw: number;
-	lastModified: string;
-	timestamp: number;
-};
+type FileRow = Row;
 const props = defineProps<{
 	rows: FileRow[];
 	bucket: string;

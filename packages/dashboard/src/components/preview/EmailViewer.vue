@@ -17,26 +17,29 @@
     </details>
     <template v-if="emailData.attachments?.length">
       <h3>This email has {{ emailData.attachments.length }} attachment(s):</h3>
-      <div v-for="attachment of emailData.attachments" :key="attachment.filename" class="muted">{{ attachment.filename }}</div>
+      <div v-for="(attachment,index) of emailData.attachments" :key="index" class="muted">{{ attachment.filename }}</div>
     </template>
   </div>
 </template>
 
-<script>
+<script lang="ts">
 import { convert } from "html-to-text";
-import PostalMime from "postal-mime";
+import PostalMime, { type Email } from "postal-mime";
+import { defineComponent } from "vue";
 
-export default {
-	props: ["filedata"],
+export default defineComponent({
+	props: { filedata: { type: String, required: true } },
 	data: () => ({
-		emailData: null,
+		emailData: null as (Email & { htmlAsText?: string }) | null,
 		failed: false,
 	}),
 	methods: {
 		async parseEmail() {
 			try {
 				const parser = new PostalMime();
-				const parsedEmail = await parser.parse(this.filedata);
+				const parsedEmail: Email & { htmlAsText?: string } = await parser.parse(
+					this.filedata,
+				);
 
 				if (parsedEmail.html)
 					parsedEmail.htmlAsText = convert(parsedEmail.html, {});
@@ -50,5 +53,5 @@ export default {
 	async mounted() {
 		await this.parseEmail();
 	},
-};
+});
 </script>

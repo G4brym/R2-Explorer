@@ -74,6 +74,7 @@ Before you update, change your Email Routing rules, or new emails will be reject
 - **Recycle bin** is on by default and keeps files for 30 days. Use `recycleBin: false` to delete files immediately.
 - **Search index:** `searchIndex: true` uses the `DB` database. Remove the `EXPLORER_INDEX` binding and your calls to
   `indexBucket`, the cron trigger replaces them.
+- **ESM only:** use `import`, `require("r2-explorer")` no longer works. Projects created from the template already do.
 - **Notes and Photos** are new. Turn them off with `apps: { notes: false, photos: false }`.
 - **API:** there is a new [`/api/v2`](./api.md) with access tokens. The API without a version is used by the dashboard and can
   change at any time.

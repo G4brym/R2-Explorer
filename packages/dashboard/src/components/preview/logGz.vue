@@ -4,13 +4,16 @@
   </template>
 </template>
 
-<script>
+<script lang="ts">
 import * as fflate from "fflate";
+import { type PropType, defineComponent } from "vue";
 
-export default {
-	props: ["filedata"],
+export default defineComponent({
+	props: {
+		filedata: { type: Object as PropType<ArrayBuffer>, required: true },
+	},
 	data: () => ({
-		data: null,
+		data: null as string[] | null,
 	}),
 	mounted() {
 		const parsedData = new Uint8Array(this.filedata);
@@ -26,5 +29,5 @@ export default {
 			}
 		});
 	},
-};
+});
 </script>

@@ -1,12 +1,12 @@
-<template><select aria-label="Bucket" :value="selectedBucket" @change="changeBucket($event.target.value)"><option v-for="bucket of mainStore.buckets" :key="bucket.name">{{bucket.name}}</option></select></template>
-<script>
+<template><select aria-label="Bucket" :value="selectedBucket" @change="changeBucket(($event.target as HTMLSelectElement).value)"><option v-for="bucket of mainStore.buckets" :key="bucket.name">{{bucket.name}}</option></select></template>
+<script lang="ts">
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
 export default defineComponent({
 	name: "BucketPicker",
 	methods: {
-		changeBucket: function (bucket) {
+		changeBucket: function (bucket: string) {
 			this.$router.push({
 				name: `${this.selectedApp}-home`,
 				params: { bucket: bucket },
@@ -15,10 +15,10 @@ export default defineComponent({
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedApp: function () {
-			return this.$route.name?.split("-")[0] || "files";
+			return String(this.$route.name ?? "files").split("-")[0];
 		},
 	},
 	setup() {

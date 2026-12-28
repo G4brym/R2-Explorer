@@ -1,9 +1,26 @@
+import type { AxiosProgressEvent, AxiosRequestConfig } from "axios";
 import { api } from "boot/axios";
+import type { Row, Share, StoredObject } from "src/types";
 import { useMainStore } from "stores/main-store";
+
+type OnProgress = (event: AxiosProgressEvent) => void;
+type Metadata = Record<string, unknown>;
+type ListPage = {
+	objects?: StoredObject[];
+	delimitedPrefixes?: string[];
+	truncated: boolean;
+	cursor?: string;
+};
+
+/** Message of anything that was thrown. */
+export const messageOf = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);
+export const statusOf = (error: unknown) =>
+	(error as { response?: { status?: number } } | undefined)?.response?.status;
 
 export const ROOT_FOLDER = "IA=="; // IA== is a space
 
-export function mapFile(obj, prefix) {
+export function mapFile(obj: StoredObject, prefix: string): Row {
 	const date = new Date(obj.uploaded);
 
 	return {
@@ -21,18 +38,18 @@ export function mapFile(obj, prefix) {
 	};
 }
 
-export function sleep(ms) {
+export function sleep(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function retryWithBackoff(
-	operation,
+export async function retryWithBackoff<T>(
+	operation: () => Promise<T>,
 	maxAttempts = 3,
 	initialDelay = 1000,
 	maxDelay = 10000,
 	backoffFactor = 2,
-) {
-	let lastError = null;
+): Promise<T> {
+	let lastError: Error | null = null;
 
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		try {
@@ -59,8 +76,8 @@ export async function retryWithBackoff(
 	throw lastError || new Error("Unexpected error in retryWithBackoff");
 }
 
-export const timeSince = (date) => {
-	const seconds = Math.floor((new Date() - date) / 1000);
+export const timeSince = (date: Date) => {
+	const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
 
 	let interval = seconds / 31536000;
 	let calc;
@@ -96,50 +113,50 @@ export const timeSince = (date) => {
 	calc = Math.floor(interval);
 	return calc + (calc === 1 ? " second" : " seconds");
 };
-export const bytesToSize = (bytes) => {
+export const bytesToSize = (bytes: number) => {
 	const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
 	if (bytes === 0) return "0 Byte";
-	const i = Number.parseInt(Math.floor(Math.log(bytes) / Math.log(1024)));
-	return `${Math.round(bytes / 1024 ** i, 2)} ${sizes[i]}`;
-};
-
-export const bytesToMegabytes = (bytes) => {
-	return Math.round(bytes / 1024 ** 2);
+	const i = Math.floor(Math.log(bytes) / Math.log(1024));
+	return `${Math.round(bytes / 1024 ** i)} ${sizes[i]}`;
 };
 
 // Must stay exact: "/a.txt" and "a.txt" are different objects
-export const encode = (key) => {
+export const encode = (key: string) => {
 	return btoa(unescape(encodeURIComponent(key)));
 };
 
-export const decode = (key) => {
+export const decode = (key: string) => {
 	return decodeURIComponent(escape(atob(key)));
 };
 
 export const apiHandler = {
-	createFolder: (key, bucket) => {
+	createFolder: (key: string, bucket: string) => {
 		return api.post(`/buckets/${bucket}/folder`, {
 			key: encode(key),
 		});
 	},
-	deleteObject: (key, bucket) => {
+	deleteObject: (key: string, bucket: string) => {
 		return api.post(`/buckets/${bucket}/delete`, {
 			key: encode(key),
 		});
 	},
 	downloadFile: (
-		bucket,
-		key,
-		previewConfig,
-		onDownloadProgress,
-		abortControl,
+		bucket: string,
+		key: string,
+		previewConfig: { downloadType: string },
+		onDownloadProgress?: OnProgress,
+		abortControl?: AbortController,
 	) => {
-		const extra = {};
+		const extra: AxiosRequestConfig = {};
 		if (
 			previewConfig.downloadType === "objectUrl" ||
 			previewConfig.downloadType === "blob"
 		) {
 			extra.responseType = "arraybuffer";
+		} else {
+			// Exactly as stored, axios would convert anything that looks like JSON
+			extra.responseType = "text";
+			extra.transformResponse = [(data) => data];
 		}
 		if (abortControl) {
 			extra.signal = abortControl.signal;
@@ -153,38 +170,50 @@ export const apiHandler = {
 			extra,
 		);
 	},
-	headFile: async (bucket, key) => {
+	headFile: async (bucket: string, key: string): Promise<Row> => {
 		let prefix = "";
 		if (key.includes("/")) {
-			prefix = key.replace(key.split("/").pop(), "");
+			prefix = key.slice(0, key.lastIndexOf("/") + 1);
 		}
 
-		const resp = await api.get(
+		const { data } = await api.get<StoredObject>(
 			`/buckets/${bucket}/${encodeURIComponent(encode(key))}/head`,
 		);
-
-		if (resp.status === 200) {
-			return mapFile(resp.data, prefix);
-		}
+		return mapFile(data, prefix);
 	},
-	renameObject: (bucket, oldKey, newKey, replace = false) => {
+	renameObject: (
+		bucket: string,
+		oldKey: string,
+		newKey: string,
+		replace = false,
+	) => {
 		return api.post(`/buckets/${bucket}/move`, {
 			...(replace ? { replace } : {}),
 			oldKey: encode(oldKey),
 			newKey: encode(newKey),
 		});
 	},
-	copyObject: (bucket, sourceKey, destinationKey, replace = false) => {
+	copyObject: (
+		bucket: string,
+		sourceKey: string,
+		destinationKey: string,
+		replace = false,
+	) => {
 		return api.post(`/buckets/${bucket}/copy`, {
 			...(replace ? { replace } : {}),
 			sourceKey: encode(sourceKey),
 			destinationKey: encode(destinationKey),
 		});
 	},
-	updateMetadata: async (bucket, key, customMetadata, httpMetadata = {}) => {
+	updateMetadata: async (
+		bucket: string,
+		key: string,
+		customMetadata: Metadata,
+		httpMetadata: Metadata = {},
+	) => {
 		let prefix = "";
 		if (key.includes("/")) {
-			prefix = key.replace(key.split("/").pop(), "");
+			prefix = key.slice(0, key.lastIndexOf("/") + 1);
 		}
 
 		const resp = await api.post(
@@ -199,39 +228,13 @@ export const apiHandler = {
 			return mapFile(resp.data, prefix);
 		}
 	},
-	multipartCreate: (file, key, bucket) => {
-		return api.post(`/buckets/${bucket}/multipart/create`, null, {
-			params: {
-				key: encode(key),
-				httpMetadata: encode(
-					JSON.stringify({
-						contentType: file.type,
-					}),
-				),
-			},
-		});
-	},
-	multipartComplete: (file, key, bucket, parts, uploadId) => {
-		return api.post(`/buckets/${bucket}/multipart/complete`, {
-			key: encode(key),
-			uploadId,
-			parts,
-		});
-	},
-	multipartUpload: (uploadId, partNumber, bucket, key, chunk, callback) => {
-		return api.post(`/buckets/${bucket}/multipart/upload`, chunk, {
-			params: {
-				key: encode(key),
-				uploadId,
-				partNumber,
-			},
-			onUploadProgress: callback,
-			headers: {
-				"Content-Type": "multipart/form-data",
-			},
-		});
-	},
-	uploadObjects: async (file, key, bucket, callback, metadata = {}) => {
+	uploadObjects: async (
+		file: Blob,
+		key: string,
+		bucket: string,
+		callback?: OnProgress,
+		metadata: { httpMetadata?: Metadata; customMetadata?: Metadata } = {},
+	) => {
 		return await retryWithBackoff(
 			async () => {
 				return await api.post(`/buckets/${bucket}/upload`, file, {
@@ -259,8 +262,13 @@ export const apiHandler = {
 			2,
 		);
 	},
-	listObjects: async (bucket, prefix, delimiter = "/", cursor = null) => {
-		return await api.get(
+	listObjects: async (
+		bucket: string,
+		prefix?: string,
+		delimiter = "/",
+		cursor: string | null = null,
+	) => {
+		return await api.get<ListPage>(
 			`/buckets/${bucket}?include=customMetadata&include=httpMetadata`,
 			{
 				params: {
@@ -272,31 +280,36 @@ export const apiHandler = {
 		);
 	},
 	/** Everything under a folder, including hidden files and nested folders. */
-	listFolder: async (bucket, folder) => {
-		const contents = [];
-		let cursor = null;
+	listFolder: async (bucket: string, folder: string) => {
+		const contents: { key: string }[] = [];
+		let cursor: string | null = null;
 		do {
-			const { data } = await apiHandler.listObjects(bucket, folder, "", cursor);
+			const { data }: { data: ListPage } = await apiHandler.listObjects(
+				bucket,
+				folder,
+				"",
+				cursor,
+			);
 			for (const { key } of data.objects ?? []) {
 				// Bulk operations rely on this list, never act outside the folder
 				if (!folder || !key.startsWith(folder))
 					throw new Error(`Unexpected file outside ${folder}: ${key}`);
 				if (key !== folder) contents.push({ key });
 			}
-			cursor = data.truncated ? data.cursor : null;
+			cursor = data.truncated ? (data.cursor ?? null) : null;
 		} while (cursor);
 		return contents;
 	},
 	fetchFilePage: async (
-		bucket,
-		prefix,
+		bucket: string,
+		prefix: string,
 		delimiter = "/",
-		cursor = null,
-		displayPrefix = null,
+		cursor: string | null = null,
+		displayPrefix: string | null = null,
 	) => {
 		const mainStore = useMainStore();
-		const contentFiles = [];
-		const contentFolders = [];
+		const contentFiles: Row[] = [];
+		const contentFolders: Row[] = [];
 		const namePrefix = displayPrefix !== null ? displayPrefix : prefix;
 
 		const response = await apiHandler.listObjects(
@@ -328,18 +341,20 @@ export const apiHandler = {
 
 		if (response.data.delimitedPrefixes) {
 			const folders = response.data.delimitedPrefixes
-				.map((obj) => ({
-					name: obj.replace(namePrefix, ""),
-					hash: encode(obj.key),
-					key: obj,
-					lastModified: "--",
-					timestamp: 0,
-					size: "--",
-					sizeRaw: 0,
-					type: "folder",
-					icon: "folder",
-					color: "orange",
-				}))
+				.map(
+					(obj): Row => ({
+						name: obj.replace(namePrefix, ""),
+						hash: encode(obj),
+						key: obj,
+						lastModified: "--",
+						timestamp: 0,
+						size: "--",
+						sizeRaw: 0,
+						type: "folder",
+						icon: "folder",
+						color: "orange",
+					}),
+				)
 				.filter((obj) => {
 					// Remove hidden files
 					return !(
@@ -358,18 +373,21 @@ export const apiHandler = {
 			cursor: response.data.cursor,
 		};
 	},
-	createShareLink: (bucket, key, options) => {
-		return api.post(
+	createShareLink: (bucket: string, key: string, options: object) => {
+		return api.post<Pick<Share, "shareId" | "shareUrl" | "expiresAt">>(
 			`/buckets/${bucket}/${btoa(unescape(encodeURIComponent(key)))
 				.replaceAll("/", "_")
 				.replaceAll("+", "-")}/share`,
 			options,
 		);
 	},
-	listShares: (bucket, cursor) => {
-		return api.get(`/buckets/${bucket}/shares`, { params: { cursor } });
+	listShares: (bucket: string, cursor?: string | null) => {
+		return api.get<{ shares: Share[]; cursor: string | null }>(
+			`/buckets/${bucket}/shares`,
+			{ params: { cursor } },
+		);
 	},
-	deleteShareLink: (bucket, shareId) => {
+	deleteShareLink: (bucket: string, shareId: string) => {
 		return api.delete(`/buckets/${bucket}/share/${shareId}`);
 	},
 };

@@ -14,7 +14,7 @@
           <UiAction icon="save" label="Save" size="md" class="ml-4" color="green" dense @click="saveEdit" />
         </template>
         <template v-else>
-          <UiAction v-if="['text','markdown','csv','html','json'].includes(type) && mainStore.canWrite($route.params.bucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
+          <UiAction v-if="['text','markdown','csv','html','json'].includes(type ?? '') && mainStore.canWrite(selectedBucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
         </template>
 
         <span class="grow" />
@@ -22,7 +22,7 @@
       </section>
 
       <section class="section scroll" style="flex: 1">
-        <template v-if="fileData === undefined && type">
+        <template v-if="fileData === undefined && !binary && type">
 
           <div class="text-center my-6">
             <div class="skeleton"/>
@@ -53,7 +53,7 @@
           </template>
 
           <template v-else-if="type === 'pdf'">
-            <pdf-viewer :pdfUrl="fileData" />
+            <pdf-viewer v-if="fileData" :pdfUrl="fileData" />
           </template>
 
           <template v-else-if="type === 'image'">
@@ -83,27 +83,27 @@
           </template>
 
           <template v-else-if="type === 'json'">
-            <pre v-text="JSON.stringify(fileData, null, 2)"></pre>
+            <pre v-text="jsonText(fileData ?? '')"></pre>
           </template>
 
           <template v-else-if="type === 'html'">
-            <pre v-html="safeMarkup(fileData)"></pre>
+            <pre v-html="safeMarkup(fileData ?? '')"></pre>
           </template>
 
           <template v-else-if="type === 'markdown'">
-            <div class="markdown" v-html="safeMarkup(markdownParser(fileData))"></div>
+            <div class="markdown" v-html="safeMarkup(markdownParser(fileData ?? ''))"></div>
           </template>
 
           <template v-else-if="type === 'csv'">
-            <div class="markdown" v-html="safeMarkup(csvParser(fileData))"></div>
+            <div class="markdown" v-html="safeMarkup(csvParser(fileData ?? ''))"></div>
           </template>
 
           <template v-else-if="type === 'logs'">
-            <log-gz :filedata="fileData" />
+            <log-gz v-if="binary" :filedata="binary" />
           </template>
 
           <template v-else-if="type === 'email'">
-            <email-viewer :filedata="fileData" />
+            <email-viewer :filedata="fileData ?? ''" />
           </template>
 
           <template v-else-if="fileData">
@@ -124,23 +124,19 @@
   </UiModal>
 </template>
 
-<script>
+<script lang="ts">
 import EmailViewer from "components/preview/EmailViewer.vue";
-import { defineAsyncComponent } from "vue";
+import type { Row } from "src/types";
+import { defineAsyncComponent, defineComponent } from "vue";
 const PdfViewer = defineAsyncComponent(() => import("./PdfViewer.vue"));
 import LogGz from "components/preview/logGz.vue";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import {
-	ROOT_FOLDER,
-	apiHandler,
-	bytesToMegabytes,
-	decode,
-} from "src/appUtils";
+import { ROOT_FOLDER, apiHandler, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 
-export default {
+export default defineComponent({
 	components: {
 		LogGz,
 		PdfViewer,
@@ -151,12 +147,15 @@ export default {
 		editMode: false,
 
 		downloadProgress: 0,
-		abortControl: undefined,
-		type: undefined,
-		file: undefined,
-		filename: undefined,
-		fileData: undefined,
-		fileDataEdited: undefined,
+		abortControl: undefined as AbortController | undefined,
+		type: undefined as string | undefined,
+		file: undefined as Row | undefined,
+		filename: undefined as string | undefined,
+		// Text, or the address of a blob
+		fileData: undefined as string | undefined,
+		// Only for the compressed logs
+		binary: undefined as ArrayBuffer | undefined,
+		fileDataEdited: undefined as string | undefined,
 
 		previewConfig: [
 			{
@@ -217,7 +216,7 @@ export default {
 		],
 	}),
 	methods: {
-		getType(filename) {
+		getType(filename: string) {
 			for (const config of this.previewConfig) {
 				for (const extension of config.extensions) {
 					if (filename.toLowerCase().endsWith(extension)) {
@@ -232,25 +231,16 @@ export default {
 				downloadType: "text",
 			};
 		},
-		async openFile(file) {
+		async openFile(file: Row) {
 			if (file.sizeRaw > 200 * 1024 * 1024) {
 				this.q.notify({
 					message: "File is too big to preview.",
-					color: "orange",
 				});
 
 				return;
 			}
 
 			const previewConfig = this.getType(file.name);
-			// if (previewConfig === undefined) {
-			//   this.q.notify({
-			//     message: "File preview is not supported.",
-			//     color: "orange"
-			//   });
-			//
-			//   return;
-			// }
 
 			this.abortControl?.abort();
 			const controller = new AbortController();
@@ -276,12 +266,12 @@ export default {
 
 				const response = await apiHandler
 					.downloadFile(
-						this.$route.params.bucket,
+						this.selectedBucket,
 						file.key,
 						previewConfig,
 						(progressEvent) => {
 							this.downloadProgress =
-								progressEvent.loaded / progressEvent.total;
+								progressEvent.loaded / (progressEvent.total || file.sizeRaw);
 						},
 						controller,
 					)
@@ -296,17 +286,11 @@ export default {
 					return;
 				}
 
-				let data;
-				if (previewConfig.downloadType === "objectUrl") {
-					const blob = new Blob([response.data]);
-					data = URL.createObjectURL(blob);
-				} else if (previewConfig.downloadType === "blob") {
-					data = response.data;
-				} else {
-					data = response.data;
-				}
-
-				this.fileData = data;
+				if (previewConfig.downloadType === "objectUrl")
+					this.fileData = URL.createObjectURL(new Blob([response.data]));
+				else if (previewConfig.downloadType === "blob")
+					this.binary = response.data;
+				else this.fileData = response.data;
 			}
 		},
 		close() {
@@ -316,7 +300,6 @@ export default {
 
 			this.cancelEdit();
 
-			// console.log('call')
 			if (this.$route.params.file) {
 				if (this.$route.params.folder === ROOT_FOLDER) {
 					// File was in root folder, mount files home
@@ -341,20 +324,21 @@ export default {
 			}
 
 			if (
-				typeof this.fileData === "string" &&
-				this.fileData.startsWith("blob:")
+				["image", "audio", "video", "pdf"].includes(this.type ?? "") &&
+				this.fileData
 			)
 				URL.revokeObjectURL(this.fileData);
 			this.type = undefined;
 			this.fileData = undefined;
+			this.binary = undefined;
 			this.filename = undefined;
 			this.abortControl = undefined;
 			this.downloadProgress = 0;
 		},
-		markdownParser(text) {
+		markdownParser(text: string) {
 			return marked.parse(text, { async: false });
 		},
-		csvParser: (text) => {
+		csvParser: (text: string) => {
 			let result = "";
 			const rows = text.split("\n");
 			if (rows.length === 0) {
@@ -385,18 +369,23 @@ export default {
 
 		// Edit functions
 		enableEdit: function () {
-			if (typeof this.fileData === "object") {
-				this.fileDataEdited = JSON.stringify(this.fileData, null, 2);
-			} else {
-				this.fileDataEdited = this.fileData;
-			}
+			this.fileDataEdited = this.fileData;
 			this.editMode = true;
 		},
 		cancelEdit: function () {
 			this.editMode = false;
 			this.fileDataEdited = undefined;
 		},
-		validateEdit: (type, content) => {
+		jsonText(text: string) {
+			// Files with lines are already readable, and formatting changes big numbers
+			if (text.trim().includes("\n")) return text;
+			try {
+				return JSON.stringify(JSON.parse(text), null, 2);
+			} catch {
+				return text;
+			}
+		},
+		validateEdit: (type: string | undefined, content: string) => {
 			if (type === "json") {
 				try {
 					JSON.parse(content);
@@ -409,7 +398,7 @@ export default {
 			return true;
 		},
 		saveEdit: async function () {
-			const isValid = this.validateEdit(this.type, this.fileDataEdited);
+			const isValid = this.validateEdit(this.type, this.fileDataEdited ?? "");
 			if (!isValid) {
 				this.q.notify({
 					type: "negative",
@@ -419,7 +408,6 @@ export default {
 			}
 
 			const notif = this.q.notify({
-				group: false,
 				spinner: true,
 				message: "Updating file...",
 				caption: "0%",
@@ -428,8 +416,9 @@ export default {
 
 			const bucket = this.selectedBucket;
 			const file = this.file;
+			if (!file) return;
 			const { key } = file;
-			const content = this.fileDataEdited;
+			const content = this.fileDataEdited ?? "";
 			try {
 				// Not every listing includes the metadata, and uploading replaces it
 				const { httpMetadata, customMetadata } = await apiHandler.headFile(
@@ -437,7 +426,7 @@ export default {
 					key,
 				);
 				const newFile = new Blob([content], {
-					type: httpMetadata?.contentType ?? "",
+					type: String(httpMetadata?.contentType ?? ""),
 				});
 				await apiHandler.uploadObjects(
 					newFile,
@@ -455,14 +444,13 @@ export default {
 					type: "negative",
 					spinner: false,
 					caption: "",
-					message: `Could not update the file: ${error.message}`,
+					message: `Could not update the file: ${messageOf(error)}`,
 					timeout: 5000,
 				});
 				return;
 			}
 
 			notif({
-				icon: "done", // we add an icon
 				spinner: false, // we reset the spinner setting so the icon can be displayed
 				caption: "100%",
 				message: "File updated!",
@@ -484,12 +472,12 @@ export default {
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 	},
 	setup() {
 		return {
-			safeMarkup: (markup) =>
+			safeMarkup: (markup: string) =>
 				DOMPurify.sanitize(markup, {
 					ALLOWED_TAGS: [
 						"table",
@@ -526,7 +514,7 @@ export default {
 			q: feedback,
 		};
 	},
-};
+});
 </script>
 
 <style lang="scss">

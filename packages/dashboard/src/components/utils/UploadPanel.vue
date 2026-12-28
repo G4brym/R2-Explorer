@@ -48,11 +48,19 @@
   </article>
 </template>
 
-<script>
+<script lang="ts">
 import { bytesToSize } from "src/appUtils";
-import { attachFile, cancel, pause, resume, uploads } from "./uploadManager";
+import { defineComponent } from "vue";
+import {
+	type UploadItem,
+	attachFile,
+	cancel,
+	pause,
+	resume,
+	uploads,
+} from "./uploadManager";
 
-const LABELS = {
+const LABELS: Partial<Record<UploadItem["status"], string>> = {
 	queued: "Waiting",
 	completing: "Finishing",
 	paused: "Paused",
@@ -61,7 +69,7 @@ const LABELS = {
 	cancelling: "Cancelling",
 };
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number) {
 	const total = Math.ceil(seconds);
 	const hours = Math.floor(total / 3600);
 	const minutes = Math.floor((total % 3600) / 60);
@@ -69,18 +77,22 @@ function formatDuration(seconds) {
 	return minutes > 0 ? `${minutes}m ${total % 60}s` : `${total}s`;
 }
 
-export default {
+export default defineComponent({
 	name: "UploadPanel",
-	data: () => ({ uploads, collapsed: false }),
+	data: () => ({
+		uploads,
+		collapsed: false,
+		picker: null as HTMLInputElement | null,
+	}),
 	methods: {
 		attachFile,
 		cancel,
 		pause,
 		resume,
-		progress(item) {
+		progress(item: UploadItem) {
 			return item.size > 0 ? item.loaded / item.size : 0;
 		},
-		describe(item) {
+		describe(item: UploadItem) {
 			const percent = `${Math.floor(this.progress(item) * 100)}%`;
 			if (item.status !== "uploading") {
 				return `${LABELS[item.status]} · ${percent}`;
@@ -91,18 +103,19 @@ export default {
 			const speed = bytesToSize(Math.max(1, item.speed));
 			return `${percent} · ${speed}/s · ${eta} left`;
 		},
-		selectFile(item) {
+		selectFile(item: UploadItem) {
 			// Kept in the instance so it isn't garbage collected while choosing
-			this.picker = document.createElement("input");
-			this.picker.type = "file";
-			this.picker.onchange = (event) => {
-				const file = event.target.files[0];
+			const picker = document.createElement("input");
+			this.picker = picker;
+			picker.type = "file";
+			picker.onchange = () => {
+				const file = picker.files?.[0];
 				if (file) this.attachFile(item, file);
 			};
-			this.picker.click();
+			picker.click();
 		},
 	},
-};
+});
 </script>
 
 <style lang="scss" scoped>

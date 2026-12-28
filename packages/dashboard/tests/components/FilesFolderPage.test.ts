@@ -119,13 +119,6 @@ describe("FilesFolderPage", () => {
 		expect(wrapper.vm.selectedBucket).toBe("my-bucket");
 	});
 
-	it("defines correct table columns", async () => {
-		const wrapper = await mountPage();
-
-		const colNames = wrapper.vm.columns.map((c: any) => c.name);
-		expect(colNames).toEqual(["name", "lastModified", "size", "options"]);
-	});
-
 	it("navigates to folder on openObject with folder", async () => {
 		const wrapper = await mountPage();
 		const routerPush = vi.spyOn(wrapper.vm.$router, "push");

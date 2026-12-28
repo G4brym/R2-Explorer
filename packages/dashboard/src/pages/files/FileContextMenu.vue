@@ -44,32 +44,48 @@
     </button>
   </div>
 </template>
-<script>
+<script lang="ts">
 import DownloadZip from "components/files/DownloadZip.vue";
-import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+import {
+	ROOT_FOLDER,
+	apiHandler,
+	decode,
+	encode,
+	messageOf,
+} from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { publicLink } from "src/publicLink";
+import type { Row } from "src/types";
 import { useMainStore } from "stores/main-store";
+import { type PropType, defineComponent } from "vue";
 
-export default {
+export default defineComponent({
 	name: "FileContextMenu",
 	components: { DownloadZip },
 	props: {
-		prop: {},
+		prop: { type: Object as PropType<{ row: Row }>, required: true },
 	},
+	emits: [
+		"renameObject",
+		"duplicateObject",
+		"updateMetadataObject",
+		"openObject",
+		"deleteObject",
+		"createShareLink",
+	],
 	computed: {
 		writable() {
 			return this.mainStore.canWrite(this.selectedBucket, this.prop.row.key);
 		},
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
 			if (
 				this.$route.params.folder &&
 				this.$route.params.folder !== ROOT_FOLDER
 			) {
-				return decode(this.$route.params.folder);
+				return decode(this.$route.params.folder as string);
 			}
 			return "";
 		},
@@ -100,7 +116,7 @@ export default {
 			this.$emit("createShareLink", this.prop.row);
 		},
 		copyInternalLink: async function () {
-			let url;
+			let url: string;
 			if (this.prop.row.type === "folder") {
 				url =
 					window.location.origin +
@@ -141,9 +157,13 @@ export default {
 				});
 			}
 		},
-		copyPublicUrl: async function (format) {
+		copyPublicUrl: async function (format?: "HTML" | "Markdown") {
 			try {
-				const url = publicLink(this.bucketPublicUrl, this.prop.row.key, format);
+				const url = publicLink(
+					this.bucketPublicUrl ?? "",
+					this.prop.row.key,
+					format,
+				);
 				await navigator.clipboard.writeText(url);
 				this.q.notify({
 					message: "Public URL copied to clipboard!",
@@ -177,7 +197,7 @@ export default {
 				URL.revokeObjectURL(url);
 			} catch (err) {
 				this.q.notify({
-					message: `Download failed: ${err.message || err}`,
+					message: `Download failed: ${messageOf(err)}`,
 					timeout: 5000,
 					type: "negative",
 				});
@@ -190,5 +210,5 @@ export default {
 			q: feedback,
 		};
 	},
-};
+});
 </script>

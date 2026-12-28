@@ -4,7 +4,7 @@
     <template v-else>
     <header class="page-title">
       <div class="title-area"><nav class="breadcrumbs" aria-label="Breadcrumbs"><template v-for="(obj,i) in breadcrumbs" :key="obj.path"><ChevronRight v-if="i"/><button @click="breadcrumbsClick(obj)">{{obj.name}}</button></template></nav>
-        <h1>{{view==='recent'?'Recent':view==='favorites'?'Favorites':selectedFolder?breadcrumbs.at(-1).name:'All files'}}</h1></div>
+        <h1>{{view==='recent'?'Recent':view==='favorites'?'Favorites':selectedFolder?breadcrumbs.at(-1)?.name:'All files'}}</h1></div>
       <div class="flex gap-2"><Button v-if="mainStore.isAdmin(selectedBucket)" variant="outline" aria-label="Manage Shares" @click="shares"><Link2/><span class="desktop-only">Manage Shares</span></Button>
         <Button v-if="mainStore.canWrite(selectedBucket,selectedFolder)" @click="$bus.emit('openFilesUploader')"><Upload/>Upload</Button></div>
     </header>
@@ -32,12 +32,12 @@
       <div v-if="loadingMore" class="skeleton"/><div v-if="!loading" class="summary"><span>{{displayRows.length}} {{displayRows.length===1?'item':'items'}}</span><button v-if="hasMore&&!loadingMore" @click="loadMoreFiles">Load next page</button><span class="desktop-only">Double-click to open · Space to preview</span></div>
       </template>
     </drag-and-drop>
-    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="$refs.options.deleteObject" @renameObject="$refs.options.renameObject" @duplicateObject="$refs.options.duplicateObject" @updateMetadataObject="$refs.options.updateMetadataObject" @createShareLink="$refs.shareFile.openCreateShare"/></div></template></Teleport>
+    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="row=>options()?.deleteObject(row)" @renameObject="row=>options()?.renameObject(row)" @duplicateObject="row=>options()?.duplicateObject(row)" @updateMetadataObject="row=>options()?.updateMetadataObject(row)" @createShareLink="row=>shareFile()?.openCreateShare(row)"/></div></template></Teleport>
     <UiModal v-model="columnsOpen" title="Columns"><div class="card p-5 space-y-4"><h2>Visible columns</h2><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.modified"/> Last Modified</label><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.size"/> Size</label><p class="muted">Drag a column divider to resize it on desktop.</p><Button data-dismiss>Done</Button></div></UiModal>
     <file-preview ref="preview"/><file-options ref="options"/><share-file ref="shareFile"/>
   </div>
 </template>
-<script>
+<script lang="ts">
 import { api } from "boot/axios";
 import DownloadZip from "components/files/DownloadZip.vue";
 import FileOptions from "components/files/FileOptions.vue";
@@ -63,6 +63,7 @@ import {
 import FileContextMenu from "pages/files/FileContextMenu.vue";
 import { feedback } from "src/lib/feedback";
 import { readPreference, savePreference } from "src/lib/utils";
+import type { Row, StoredObject } from "src/types";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 import {
@@ -71,7 +72,19 @@ import {
 	decode,
 	encode,
 	mapFile,
+	messageOf,
 } from "../../appUtils";
+
+type Point = { row: Row; x: number; y: number };
+type Filters = {
+	recursive: boolean;
+	extension?: string;
+	min?: string;
+	max?: string;
+	from?: string;
+	until?: string;
+};
+type Page = { files: Row[]; truncated: boolean; cursor?: string | null };
 
 export default defineComponent({
 	name: "FilesIndexPage",
@@ -98,37 +111,30 @@ export default defineComponent({
 	},
 	data: () => ({
 		grid: false,
-		selection: [],
-		anchor: null,
+		selection: [] as Row[],
+		anchor: null as Row | null,
 		working: false,
 		loading: false,
 		loadingMore: false,
-		rows: [],
-		cursor: null,
+		rows: [] as Row[],
+		cursor: null as string | null,
 		hasMore: true,
 		advanced: false,
 		generation: 0,
-		filters: { recursive: true },
-		criteria: null,
+		filters: { recursive: true } as Filters,
+		criteria: null as object | null,
 		searchQuery: "",
-		columns: [
-			{ name: "name" },
-			{ name: "lastModified" },
-			{ name: "size" },
-			{ name: "options" },
-		],
-		menu: null,
+		menu: null as Point | null,
 		columnsOpen: false,
 		settings: readPreference("columns", { modified: true, size: true }),
-		favorites: [],
-		recent: [],
-		active: null,
+		favorites: [] as string[],
+		recent: [] as string[],
+		active: null as Row | null,
 	}),
 	computed: {
-		view() {
-			return ["recent", "favorites", "storage"].includes(this.$route.query.view)
-				? this.$route.query.view
-				: "";
+		view(): string {
+			const view = String(this.$route.query.view ?? "");
+			return ["recent", "favorites", "storage"].includes(view) ? view : "";
 		},
 		personal() {
 			return `${this.selectedBucket}:${this.mainStore.auth?.username || "local"}`;
@@ -140,14 +146,14 @@ export default defineComponent({
 			);
 		},
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
 			if (
 				this.$route.params.folder &&
 				this.$route.params.folder !== ROOT_FOLDER
 			) {
-				return decode(this.$route.params.folder);
+				return decode(this.$route.params.folder as string);
 			}
 			return "";
 		},
@@ -180,45 +186,56 @@ export default defineComponent({
 			this.resetAndFetchFiles();
 		},
 		"$route.params.file"(file) {
-			if (!file && this.$refs.preview?.open) this.$refs.preview.open = false;
+			const preview = this.preview();
+			if (!file && preview?.open) preview.open = false;
 		},
-		selectedBucket(newVal) {
+		selectedBucket() {
 			this.searchQuery = "";
 			this.resetAndFetchFiles();
 		},
-		selectedFolder(newVal) {
+		selectedFolder() {
 			this.searchQuery = "";
 			this.resetAndFetchFiles();
 		},
 	},
 	methods: {
+		// Not computed, refs change when the view does
+		preview() {
+			return this.$refs.preview as InstanceType<typeof FilePreview> | undefined;
+		},
+		options() {
+			return this.$refs.options as InstanceType<typeof FileOptions> | undefined;
+		},
+		shareFile() {
+			return this.$refs.shareFile as InstanceType<typeof ShareFile> | undefined;
+		},
 		shares() {
-			this.$refs.shareFile.openManageShares();
+			this.shareFile()?.openManageShares();
 		},
 		columnsDialog() {
 			if (this.grid) this.toggleGrid();
 			this.columnsOpen = true;
 		},
 		focusSearch() {
-			this.$refs.search?.focus();
+			(this.$refs.search as HTMLInputElement | undefined)?.focus();
 		},
-		star(row) {
+		star(row: Row) {
 			this.favorites = this.favorites.includes(row.key)
 				? this.favorites.filter((k) => k !== row.key)
 				: [row.key, ...this.favorites];
 			savePreference(`favorites:${this.personal}`, this.favorites);
 			if (this.view === "favorites") this.resetAndFetchFiles();
 		},
-		async showMenu(event, row) {
+		async showMenu(event: MouseEvent, row: Row) {
 			this.active = row;
-			const rect = event.currentTarget.getBoundingClientRect();
+			const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 			this.menu = {
 				row,
 				x: event.clientX || rect.left,
 				y: event.clientY || rect.bottom,
 			};
 			await this.$nextTick();
-			const el = this.$refs.popup;
+			const el = this.$refs.popup as HTMLElement | undefined;
 			if (!el || !this.menu) return;
 			this.menu.x = Math.max(
 				8,
@@ -230,7 +247,7 @@ export default defineComponent({
 			);
 			el.querySelector("button")?.focus();
 		},
-		checkRow(event, row) {
+		checkRow(event: MouseEvent, row: Row) {
 			this.chooseRow(
 				{ ctrlKey: true, shiftKey: event.shiftKey, preventDefault() {} },
 				row,
@@ -242,7 +259,7 @@ export default defineComponent({
 					? []
 					: [...this.displayRows];
 		},
-		async moveDrop(row, target) {
+		async moveDrop(row: Row, target: Row) {
 			if (
 				this.working ||
 				row.key === target.key ||
@@ -263,7 +280,8 @@ export default defineComponent({
 			this.selection = rows;
 			await this.batch("Move", target.key);
 		},
-		shortcuts(event) {
+		shortcuts(event: KeyboardEvent) {
+			const options = this.options();
 			if (this.menu && event.key === "Escape") {
 				this.menu = null;
 				return;
@@ -271,7 +289,7 @@ export default defineComponent({
 			if (
 				this.menu ||
 				this.working ||
-				event.target.closest(
+				(event.target as HTMLElement).closest(
 					"input:not([type=checkbox]),textarea,select,[contenteditable]",
 				) ||
 				document.querySelector("[role=dialog]")
@@ -297,7 +315,7 @@ export default defineComponent({
 				this.mainStore.canWrite(this.selectedBucket, row.key)
 			) {
 				event.preventDefault();
-				this.$refs.options.renameObject(row);
+				options?.renameObject(row);
 			}
 			if (
 				event.key === "Delete" &&
@@ -316,7 +334,8 @@ export default defineComponent({
 				localStorage.setItem("r2:grid", String(this.grid));
 			} catch {}
 		},
-		tileKey(event, row) {
+		tileKey(event: KeyboardEvent, row: Row) {
+			const current = event.target as HTMLElement;
 			if (event.key === "Enter" || event.key === " ") {
 				event.preventDefault();
 				this.openObject(row);
@@ -326,9 +345,9 @@ export default defineComponent({
 				event.preventDefault();
 				const next =
 					event.key === "ArrowDown"
-						? event.target.nextElementSibling
-						: event.target.previousElementSibling;
-				next?.focus();
+						? current.nextElementSibling
+						: current.previousElementSibling;
+				(next as HTMLElement | null)?.focus();
 				return;
 			}
 			if (
@@ -337,42 +356,40 @@ export default defineComponent({
 				return;
 			event.preventDefault();
 			const tiles = [
-				...this.$refs.pageContainer.querySelectorAll(".file-tile"),
+				...(
+					this.$refs.pageContainer as HTMLElement
+				).querySelectorAll<HTMLElement>(".file-tile"),
 			];
 			const columns = tiles.filter(
 				(t) =>
 					t.getBoundingClientRect().top ===
 					tiles[0].getBoundingClientRect().top,
 			).length;
-			const step = {
+			const steps: Record<string, number> = {
 				ArrowLeft: -1,
 				ArrowRight: 1,
 				ArrowUp: -columns,
 				ArrowDown: columns,
-			}[event.key];
-			tiles[tiles.indexOf(event.target) + step]?.focus();
+			};
+			tiles[tiles.indexOf(current) + steps[event.key]]?.focus();
 		},
-		rememberSelection({ rows }) {
-			this.anchor = rows.length === 1 ? rows[0] : null;
-		},
-		async batch(action, destination) {
+		async batch(action: string, destination?: string) {
 			// Captured now, as the user can navigate while this runs
 			const bucket = this.selectedBucket;
-			const { options } = this.$refs;
+			const options = this.options();
+			if (!options) return;
 			const rows = [...this.selection];
 			const deleting = action === "Delete";
 			const answer =
 				destination ??
-				(await new Promise((resolve) =>
+				(await new Promise<string | null>((resolve) =>
 					this.q
 						.dialog({
 							title: `${action} ${rows.length} selected items?`,
 							message: deleting
 								? "Includes nested and hidden files."
 								: "Destination folder from bucket root (leave empty for root)",
-							...(deleting ? {} : { prompt: { model: "", type: "text" } }),
-							cancel: true,
-							persistent: true,
+							...(deleting ? {} : { prompt: { model: "" } }),
 						})
 						.onOk((value) => resolve(value ?? ""))
 						.onDismiss(() => resolve(null)),
@@ -397,7 +414,7 @@ export default defineComponent({
 			try {
 				for (const row of rows) {
 					const folder = row.type === "folder";
-					const objects = folder
+					const objects: { key: string }[] = folder
 						? await apiHandler.listFolder(bucket, row.key)
 						: [row];
 					if (folder && deleting) objects.push(row);
@@ -439,18 +456,22 @@ export default defineComponent({
 			} catch (error) {
 				this.q.notify({
 					type: "negative",
-					message: `${action} stopped after ${done}: ${error.message}`,
+					message: `${action} stopped after ${done}: ${messageOf(error)}`,
 				});
 			} finally {
 				this.working = false;
 				this.resetAndFetchFiles();
 			}
 		},
-		chooseRow: function (evt, row, index) {
+		chooseRow: function (
+			evt: Partial<MouseEvent> & { preventDefault(): void },
+			row: Row,
+		) {
 			evt.preventDefault();
 			if (evt.ctrlKey || evt.metaKey || evt.shiftKey) {
-				const rows = this.$refs.table.sorted;
-				const start = rows.indexOf(this.anchor);
+				const rows = (this.$refs.table as InstanceType<typeof BrowserRows>)
+					.sorted;
+				const start = rows.findIndex((r) => r.key === this.anchor?.key);
 				const end = rows.indexOf(row);
 				if (evt.shiftKey && start >= 0 && end >= 0)
 					this.selection = rows.slice(
@@ -466,9 +487,9 @@ export default defineComponent({
 				return;
 			}
 			this.active = row;
-			evt.currentTarget?.focus();
+			(evt.currentTarget as HTMLElement | null)?.focus();
 		},
-		breadcrumbsClick: function (obj) {
+		breadcrumbsClick: function (obj: { path: string }) {
 			this.$router.push(
 				obj.path
 					? {
@@ -478,20 +499,19 @@ export default defineComponent({
 					: { name: "files-home", params: { bucket: this.selectedBucket } },
 			);
 		},
-		openObject: function (row) {
+		openObject: function (row: Row) {
 			if (row.type === "folder") {
 				this.$router.push({
 					name: "files-folder",
 					params: { bucket: this.selectedBucket, folder: encode(row.key) },
 				});
 			} else {
-				// console.log(row)
 				this.recent = [
 					row.key,
 					...this.recent.filter((k) => k !== row.key),
 				].slice(0, 30);
 				savePreference(`recent:${this.personal}`, this.recent);
-				this.$refs.preview.openFile(row);
+				this.preview()?.openFile(row);
 			}
 		},
 		resetAndFetchFiles: async function () {
@@ -529,10 +549,10 @@ export default defineComponent({
 				this.loading = true;
 				this.hasMore = false;
 				const keys = this.view === "recent" ? this.recent : this.favorites;
-				const items = [];
+				const items: Row[] = [];
 				for (let i = 0; i < keys.length; i += 6) {
 					const part = await Promise.all(
-						keys.slice(i, i + 6).map(async (key) => {
+						keys.slice(i, i + 6).map(async (key): Promise<Row | null> => {
 							try {
 								if (key.endsWith("/")) {
 									const { data } = await apiHandler.listObjects(
@@ -540,27 +560,30 @@ export default defineComponent({
 										key,
 										"",
 									);
-									return data.objects.length
+									return data.objects?.length
 										? {
 												key,
 												name: key,
+												hash: encode(key),
 												type: "folder",
+												lastModified: "—",
 												size: "—",
+												sizeRaw: 0,
 												timestamp: 0,
+												icon: "folder",
+												color: "orange",
 											}
 										: null;
 								}
 								const file = await apiHandler.headFile(bucket, key);
-								return file
-									? { ...file, name: key, nameHash: encode(key) }
-									: null;
+								return { ...file, name: key, nameHash: encode(key) };
 							} catch {
 								return null;
 							}
 						}),
 					);
 					if (generation !== this.generation) return;
-					items.push(...part.filter(Boolean));
+					items.push(...part.filter((row) => !!row));
 				}
 				this.rows = items;
 				this.loading = false;
@@ -581,12 +604,13 @@ export default defineComponent({
 			const flag = more ? "loadingMore" : "loading";
 			this[flag] = true;
 			try {
-				let result;
+				let result: Page;
 				if (this.criteria) {
-					const { data } = await api.get(
-						`/buckets/${this.selectedBucket}/search/files`,
-						{ params: { ...this.criteria, cursor: this.cursor } },
-					);
+					const { data } = await api.get<
+						Omit<Page, "files"> & { objects: StoredObject[] }
+					>(`/buckets/${this.selectedBucket}/search/files`, {
+						params: { ...this.criteria, cursor: this.cursor },
+					});
 					result = {
 						...data,
 						files: data.objects
@@ -609,13 +633,13 @@ export default defineComponent({
 					(row) => !row.key.startsWith(".r2-explorer/"),
 				);
 				this.rows = more ? [...this.rows, ...visible] : visible;
-				this.cursor = result.cursor;
+				this.cursor = result.cursor ?? null;
 				this.hasMore = result.truncated;
 			} catch (error) {
 				if (generation === this.generation)
 					this.q.notify({
 						type: "negative",
-						message: `Could not list files: ${error.message}`,
+						message: `Could not list files: ${messageOf(error)}`,
 					});
 			} finally {
 				if (generation === this.generation) this[flag] = false;
@@ -624,8 +648,8 @@ export default defineComponent({
 		loadMoreFiles() {
 			return this.fetchFiles(true);
 		},
-		handleScroll: function (event) {
-			const container = this.$refs.pageContainer;
+		handleScroll: function () {
+			const container = this.$refs.pageContainer as HTMLElement | undefined;
 			if (!container || this.loadingMore || !this.hasMore) {
 				return;
 			}
@@ -640,14 +664,14 @@ export default defineComponent({
 			}
 		},
 		openPreviewFromKey: async function () {
-			let key = `${decode(this.$route.params.file)}`;
+			let key = `${decode(this.$route.params.file as string)}`;
 			if (this.selectedFolder && this.selectedFolder !== ROOT_FOLDER) {
-				key = `${this.selectedFolder}${decode(this.$route.params.file)}`;
+				key = `${this.selectedFolder}${decode(this.$route.params.file as string)}`;
 			}
 
 			const file = await apiHandler.headFile(this.selectedBucket, key);
-			if (file) file.nameHash = encode(key.slice(this.selectedFolder.length));
-			if (file) this.openObject(file);
+			file.nameHash = encode(key.slice(this.selectedFolder.length));
+			this.openObject(file);
 		},
 	},
 	created() {
