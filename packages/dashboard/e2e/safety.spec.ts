@@ -286,3 +286,42 @@ test("formats notes and completes tasks", async ({ page, request }) => {
 		.toBe("- [ ] word\n- [x] second");
 	await deleteObject(request, "Notes/Tools.md");
 });
+
+test("saves an edit once, and combines folders only after asking", async ({
+	page,
+	request,
+}) => {
+	await uploadFile(request, "twice.txt", "one");
+	await page.goto(files);
+	await row(page, "twice.txt").dblclick();
+	await page.getByRole("button", { name: "Edit" }).click();
+	await page.locator(".file-edit textarea").fill("two");
+	await page.getByRole("button", { name: "Save" }).dblclick();
+	await expect(page.getByText("File updated!")).toBeVisible();
+	await expect(page.getByText("changed by someone else")).toHaveCount(0);
+	expect(await read(request, "twice.txt")).toBe("two");
+	await deleteObject(request, "twice.txt");
+
+	await uploadFile(request, "c1/a.txt", "a");
+	await uploadFile(request, "c2/b.txt", "b");
+	await page.goto(files);
+	const rename = async (name: string) => {
+		await row(page, "c1/").click({ button: "right" });
+		await page.getByRole("button", { name: "Rename" }).click();
+		await page.getByLabel("Folder name").fill(name);
+		await page.keyboard.press("Enter");
+	};
+	await rename("c1/inside");
+	await expect(page.getByText("can't be inside itself")).toBeVisible();
+	await rename("c2");
+	await expect(page.getByText("Combine the folders?")).toBeVisible();
+	await page.getByRole("button", { name: "OK" }).click();
+	await expect(row(page, "c1/")).toHaveCount(0);
+	expect(await read(request, "c2/a.txt")).toBe("a");
+	await page.getByRole("button", { name: "Undo" }).click();
+	await expect(row(page, "c1/")).toBeVisible();
+	expect(await read(request, "c1/a.txt")).toBe("a");
+	expect(await read(request, "c2/b.txt")).toBe("b");
+	for (const key of ["c1/a.txt", "c1/", "c2/b.txt", "c2/"])
+		await deleteObject(request, key);
+});

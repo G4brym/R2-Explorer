@@ -16,7 +16,7 @@ Here is all the available options:
 | `permissions` | `array` | Limit people to some buckets or folders, [example](./security.md#public-access) | Everyone signed in has full access |
 | `readonly` | `boolean` | Block every change | `true` |
 | `recycleBin` | `boolean` or `{ retentionDays: number }` | Keep deleted files for some days | `true`, 30 days |
-| `searchIndex` | `boolean` | Search in the database instead of R2. Needs the cron trigger, results may be out of date | `false` |
+| `searchIndex` | `boolean` | Search in the database instead of R2. Needs the cron trigger, which finds the files changed outside R2 Explorer | `false` |
 | `apps` | `object` | Settings of [Notes](/guides/notes.md) and [Photos](/guides/photos.md), or `false` to turn them off | Both on |
 | `cors` | `boolean` | Allow other websites to call the API | `false` |
 | `showHiddenFiles` | `boolean` | Show files that start with a dot | `false` |

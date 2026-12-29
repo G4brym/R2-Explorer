@@ -52,6 +52,7 @@ const searching = ref(false);
 const listbox = shallowRef<{ highlightFirstItem: () => void }>();
 let timer: number;
 let request = 0;
+let moved = false;
 /** Files, folders and notes of the bucket, by name. Notes also by content. */
 async function search(term: string) {
 	const current = ++request;
@@ -111,12 +112,13 @@ async function search(term: string) {
 	searching.value = false;
 	// Enter opens the best result
 	await nextTick();
-	listbox.value?.highlightFirstItem();
+	if (!moved) listbox.value?.highlightFirstItem();
 }
 watch(filter, (value) => {
 	window.clearTimeout(timer);
 	request++;
 	results.value = [];
+	moved = false;
 	const term = value.trim().toLowerCase();
 	searching.value = term.length > 1;
 	if (term.length > 1) timer = window.setTimeout(() => search(term), 250);
@@ -184,7 +186,7 @@ function execute(label: string) {
 	});
 }
 </script>
-<template><Modal v-model="open" title="Search"><ListboxRoot ref="listbox" class="card palette" @update:model-value="v=>choose(String(v))"><div class="flex items-center gap-2 p-3"><Search/><ListboxFilter v-model="filter" auto-focus placeholder="Search files and notes, or find a command…" aria-label="Find a command"/></div><ListboxContent class="palette-list"><ListboxItem v-for="r in results" :key="r.key" :value="`/${r.key}`"><component :is="icons[r.kind]"/><span class="grow truncate">{{r.name}}<small v-if="r.name!==r.key">{{r.key}}</small></span><CornerDownLeft/></ListboxItem><ListboxItem v-if="filter.trim().length>1" value="/"><Search/><span class="grow truncate">Search all files for “{{filter.trim()}}”</span><span v-if="searching" class="spinner"/></ListboxItem><ListboxItem v-for="label in choices" :key="label" :value="label">{{label}}<CornerDownLeft/></ListboxItem><p v-if="!choices.length&&filter.trim().length<2" class="p-4">No matching commands</p></ListboxContent></ListboxRoot></Modal></template>
+<template><Modal v-model="open" title="Search"><ListboxRoot ref="listbox" @keydown.up="moved=true" @keydown.down="moved=true" class="card palette" @update:model-value="v=>choose(String(v))"><div class="flex items-center gap-2 p-3"><Search/><ListboxFilter v-model="filter" auto-focus placeholder="Search files and notes, or find a command…" aria-label="Find a command"/></div><ListboxContent class="palette-list"><ListboxItem v-for="r in results" :key="r.key" :value="`/${r.key}`"><component :is="icons[r.kind]"/><span class="grow truncate">{{r.name}}<small v-if="r.name!==r.key">{{r.key}}</small></span><CornerDownLeft/></ListboxItem><ListboxItem v-if="filter.trim().length>1" value="/"><Search/><span class="grow truncate">Search all files for “{{filter.trim()}}”</span><span v-if="searching" class="spinner"/></ListboxItem><ListboxItem v-for="label in choices" :key="label" :value="label">{{label}}<CornerDownLeft/></ListboxItem><p v-if="!choices.length&&filter.trim().length<2" class="p-4">No matching commands</p></ListboxContent></ListboxRoot></Modal></template>
 <style>
 .palette-list { max-height: 55dvh; overflow: auto; }
 .palette-list small { display: block; overflow: hidden; text-overflow: ellipsis; }

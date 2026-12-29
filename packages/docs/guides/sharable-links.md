@@ -23,7 +23,7 @@ When you create a sharable link:
 3. A public URL is created: `https://your-domain.com/share/{shareId}`
 4. Anyone with the link can access the file (subject to your security settings)
 
-When you rename or move a shared file or folder in R2 Explorer, its links keep working.
+When you rename or move a shared file or folder in R2 Explorer, its links keep working. The exception is a folder that is combined with another one: its links don't show the files of the new place.
 
 The actual file remains in your R2 bucket - the share link provides controlled, temporary access without moving or copying the file.
 

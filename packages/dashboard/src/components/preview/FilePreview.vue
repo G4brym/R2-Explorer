@@ -11,8 +11,8 @@
         <div class="truncate grow" :title="filename">{{ filename }}</div>
 
         <template v-if="editMode">
-          <UiAction icon="delete" label="Cancel" size="md" class="ml-4" color="red" dense @click="cancelEdit" />
-          <UiAction icon="save" label="Save" size="md" class="ml-4" color="green" dense @click="saveEdit" />
+          <UiAction icon="delete" label="Cancel" size="md" class="ml-4" color="red" dense :disable="saving" @click="cancelEdit" />
+          <UiAction icon="save" label="Save" size="md" class="ml-4" color="green" dense :loading="saving" @click="saveEdit()" />
         </template>
         <template v-else>
           <UiAction v-if="editable && mainStore.canWrite(selectedBucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
@@ -149,6 +149,7 @@ export default defineComponent({
 	data: () => ({
 		open: false,
 		editMode: false,
+		saving: false,
 		editable: false,
 		notUtf8: false,
 		etag: undefined as string | undefined,
@@ -337,6 +338,7 @@ export default defineComponent({
 			if (
 				step &&
 				this.open &&
+				!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
 				!(event.target as HTMLElement).closest("input,textarea,audio,video")
 			)
 				this.step(step);
@@ -443,7 +445,17 @@ export default defineComponent({
 
 			return true;
 		},
-		saveEdit: async function () {
+		async saveEdit() {
+			// Two at the same time would conflict with each other
+			if (this.saving || !this.editMode) return;
+			this.saving = true;
+			try {
+				await this.writeEdit();
+			} finally {
+				this.saving = false;
+			}
+		},
+		async writeEdit() {
 			const isValid = this.validateEdit(this.type, this.fileDataEdited ?? "");
 			if (!isValid) {
 				this.q.notify({
@@ -465,17 +477,18 @@ export default defineComponent({
 			const bucket = this.selectedBucket;
 			const { key } = file;
 			const content = this.fileDataEdited ?? "";
+			const text = keepLineEndings(this.fileData ?? "", content);
+			let etag: string | undefined;
 			try {
 				// Not every listing includes the metadata, and uploading replaces it
 				const { httpMetadata, customMetadata } = await apiHandler.headFile(
 					bucket,
 					key,
 				);
-				const newFile = new Blob(
-					[keepLineEndings(this.fileData ?? "", content)],
-					{ type: String(httpMetadata?.contentType ?? "") },
-				);
-				await apiHandler.uploadObjects(
+				const newFile = new Blob([text], {
+					type: String(httpMetadata?.contentType ?? ""),
+				});
+				const { data } = await apiHandler.uploadObjects(
 					newFile,
 					key,
 					bucket,
@@ -486,6 +499,7 @@ export default defineComponent({
 					},
 					{ httpMetadata, customMetadata, etag: this.etag || undefined },
 				);
+				etag = data?.etag;
 			} catch (error) {
 				if (statusOf(error) === 409) {
 					notif({
@@ -502,7 +516,7 @@ export default defineComponent({
 								"Save your version anyway? The changes of the other person are lost.",
 						})
 						.onOk(() => {
-							if (this.file !== file) return;
+							if (this.file !== file || !this.editMode) return;
 							this.etag = undefined;
 							this.saveEdit();
 						});
@@ -529,11 +543,17 @@ export default defineComponent({
 			// Closed, or something else is being edited since
 			if (
 				!this.open ||
+				!this.editMode ||
 				this.file !== file ||
-				this.selectedBucket !== bucket ||
-				this.fileDataEdited !== content
+				this.selectedBucket !== bucket
 			)
 				return;
+			if (this.fileDataEdited !== content) {
+				// Written while it was saving, the next save starts from this one
+				this.fileData = text;
+				this.etag = etag;
+				return;
+			}
 			this.cancelEdit();
 			this.openFile(file);
 		},

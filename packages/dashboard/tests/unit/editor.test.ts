@@ -29,6 +29,7 @@ it("continues lists with Enter, and ends them on an empty item", () => {
 	expect(enter("  9. a")).toBe("  9. a\n  10. ");
 	expect(enter("- [x] a")).toBe("- [x] a\n- [ ] ");
 	expect(enter("- a\n- ")).toBe("- a\n");
+	expect(apply("- a", continueList("- a", 2))).toBe("- \n- a");
 	expect(enter("text")).toBeNull();
 	expect(enter("- a\ntext")).toBeNull();
 });

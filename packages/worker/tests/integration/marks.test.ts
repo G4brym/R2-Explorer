@@ -121,3 +121,79 @@ it("lets editors undo what they delete, and only administrators empty the bin", 
 		(await bucket.list({ prefix: ".r2-explorer/trash/" })).objects,
 	).toEqual([]);
 });
+
+it("never shares the files of another folder when folders move", async () => {
+	const move = async (from: string, to: string, merged?: boolean) => {
+		const response = await call("ana", "/move", "POST", {
+			oldKey: btoa(from),
+			newKey: btoa(to),
+			merged,
+		});
+		await response.text();
+		return response.status;
+	};
+	const shared = async () =>
+		(
+			await env.DB.prepare(
+				"SELECT key FROM shares WHERE id='moveshare1'",
+			).first<{
+				key: string;
+			}>()
+		)?.key;
+	await (await call("ana", "/marks")).text();
+	await env.DB.prepare(
+		"INSERT INTO shares(id,bucket,key,created_by,created_at) VALUES('moveshare1','MY_TEST_BUCKET_1','f/','ana',1)",
+	).run();
+	await bucket.put("f/a", "a");
+	// Its files are still there
+	expect(await move("f/", "g/")).toBe(409);
+	expect(await move("f/a", "g/a")).toBe(200);
+	expect(await move("f/", "g/", true)).toBe(200);
+	expect(await shared()).toBe("f/");
+	expect(await move("f/", "h/")).toBe(200);
+	expect(await shared()).toBe("h/");
+});
+
+it("keeps a favorite when another file replaces it", async () => {
+	await bucket.put("r1", "1");
+	await bucket.put("r2", "2");
+	await call("ana", "/marks", "PUT", { key: "r1", opened: true });
+	await call("ana", "/marks", "PUT", { key: "r2", starred: true });
+	await call("ana", "/move", "POST", {
+		oldKey: btoa("r1"),
+		newKey: btoa("r2"),
+		replace: true,
+	});
+	expect((await marks("ana")).favorites).toEqual(["r2"]);
+	expect((await marks("ana")).recent).toContain("r2");
+});
+
+it("finds changes in the search index without the cron", async () => {
+	const index = { searchIndex: true };
+	const find = async (query: string) =>
+		(
+			await (
+				await call(
+					"ana",
+					`/search/files?recursive=true&${query}`,
+					"GET",
+					undefined,
+					index,
+				)
+			).json<{ objects: { key: string }[] }>()
+		).objects.map(({ key }) => key);
+	const key = btoa("words/zeta.txt");
+	await (
+		await call(
+			"ana",
+			`/upload?key=${encodeURIComponent(key)}`,
+			"POST",
+			"x",
+			index,
+		)
+	).text();
+	expect(await find("q=zeta")).toEqual(["words/zeta.txt"]);
+	expect(await find("q=words&prefix=words/")).toEqual([]);
+	await (await call("ana", "/delete", "POST", { key }, index)).text();
+	expect(await find("q=zeta")).toEqual([]);
+});

@@ -6,6 +6,7 @@ import type {
 	AppVariables,
 	R2ExplorerConfig,
 } from "../../types";
+import { indexFile } from "../buckets/search";
 
 export function notesFolder(config: R2ExplorerConfig) {
 	const folder =
@@ -163,6 +164,7 @@ async function saveNote(c: AppContext) {
 			etag ? "This note was changed elsewhere" : "This name is already in use",
 			409,
 		);
+	await indexFile(c, name, saved);
 	try {
 		await saveIndex(c.env.DB, name, saved, content).run();
 	} catch (error) {

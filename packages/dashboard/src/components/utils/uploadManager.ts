@@ -1,5 +1,5 @@
 import { api } from "boot/axios";
-import { encode, messageOf, statusOf } from "src/appUtils";
+import { encode, messageOf, savedAs, statusOf } from "src/appUtils";
 import { reactive } from "vue";
 
 // Cloudflare limits request bodies to 100MB, anything bigger must be multipart
@@ -476,7 +476,7 @@ async function transferSingle(
 	} catch (e) {
 		// The first attempt may have worked, with its response lost
 		if (statusOf(e) !== 409 || attempts < 2) throw e;
-		if ((await statTarget(item))?.size !== item.size) throw e;
+		if ((await savedAs(item.bucket, item.key, file)) === null) throw e;
 	}
 }
 

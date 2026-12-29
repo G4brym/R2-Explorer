@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { photoAdded } from "../photos/index";
+import { fileSaved } from "../photos/index";
 import { transfer } from "./transfer";
 
 export class CopyObject extends OpenAPIRoute {
@@ -57,7 +57,7 @@ export class CopyObject extends OpenAPIRoute {
 			false,
 			data.body.replace,
 		);
-		await photoAdded(c, bucketName, copy);
+		await fileSaved(c, bucketName, copy);
 		return copy;
 	}
 }

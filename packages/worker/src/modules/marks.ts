@@ -83,23 +83,27 @@ export async function followMove(
 	name: string,
 	from: string,
 	to: string,
+	links = true,
 ) {
 	try {
 		// Links of version 1 are files until they are used
-		await importShares(db, bucket, name);
-		const tables = ["shares", "file_marks"];
+		for (let i = 0; i < 5 && !(await importShares(db, bucket, name)); i++);
+		const tables = links ? ["shares", "file_marks"] : ["file_marks"];
 		// The files of a folder move one by one, here only the folders inside it
 		const where = from.endsWith("/")
 			? "substr(key,1,length(?2))=?2 AND substr(key,-1)='/'"
 			: "key=?2";
+		// What the replaced file had is kept too
+		const other = (column: string) =>
+			`${column}=max(${column},coalesce((SELECT o.${column} FROM file_marks o WHERE o.user=file_marks.user AND o.bucket=?3 AND o.key=?1||substr(file_marks.key,length(?2)+1)),0))`;
 		await db.batch(
-			tables.map((table) =>
-				db
-					.prepare(
+			[
+				`UPDATE file_marks SET ${other("starred")},${other("opened")} WHERE bucket=?3 AND ${where}`,
+				...tables.map(
+					(table) =>
 						`UPDATE OR REPLACE ${table} SET key=?1||substr(key,length(?2)+1) WHERE bucket=?3 AND ${where}`,
-					)
-					.bind(to, from, name),
-			),
+				),
+			].map((sql) => db.prepare(sql).bind(to, from, name)),
 		);
 	} catch (error) {
 		// The file was moved

@@ -35,6 +35,7 @@ type Folders = Record<string, File[]>;
 export default defineComponent({
 	data: () => ({
 		isHover: false,
+		mounted: false,
 		dragContainer: {
 			top: 0,
 			bottom: 0,
@@ -171,7 +172,8 @@ export default defineComponent({
 				message: count === 1 ? "File uploaded!" : `${count} files uploaded!`,
 				timeout: 5000,
 			});
-			this.$bus.emit("fetchFiles");
+			// Other pages know about their own uploads
+			if (this.mounted) this.$bus.emit("fetchFiles");
 		},
 		async traverseFileTree(
 			item: FileSystemEntry,
@@ -244,11 +246,13 @@ export default defineComponent({
 		},
 	},
 	mounted() {
+		this.mounted = true;
 		setOnIdle(this.onUploadsFinished);
 		this.$bus.on("openFilesUploader", this.openFilesUploader);
 		this.$bus.on("openFoldersUploader", this.openFoldersUploader);
 	},
 	beforeUnmount() {
+		this.mounted = false;
 		this.$bus.off("openFilesUploader", this.openFilesUploader);
 		this.$bus.off("openFoldersUploader", this.openFoldersUploader);
 	},

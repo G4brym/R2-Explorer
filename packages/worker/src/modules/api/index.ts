@@ -16,7 +16,7 @@ import { serveObject } from "../buckets/getObject";
 import { listShares } from "../buckets/listShares";
 import { moveObject } from "../buckets/moveObject";
 import { transfer, write } from "../buckets/transfer";
-import { photoAdded } from "../photos/index";
+import { fileSaved } from "../photos/index";
 import { isBucket } from "../shares";
 import { jsonBody } from "./body";
 import { createToken, deleteToken, listTokens } from "./tokens";
@@ -231,7 +231,7 @@ async function putObject(c: AppContext) {
 		onlyIf: [...onlyIf].length ? onlyIf : undefined,
 	});
 	if (!saved) return fail(412, "The file doesn't match the condition");
-	await photoAdded(c, bucket, saved);
+	await fileSaved(c, bucket, saved);
 	return c.json(describe(saved), 201);
 }
 
@@ -315,7 +315,7 @@ export function registerApi(app: Hono<Env>) {
 		requireKey(c, name(c), from, false);
 		requireKey(c, name(c), to);
 		const copy = await transfer(c.env[name(c)], from, to, false, replace);
-		await photoAdded(c, name(c), copy);
+		await fileSaved(c, name(c), copy);
 		return c.json(describe(copy));
 	});
 	app.post(`${base}/move`, async (c) => {
@@ -361,7 +361,7 @@ export function registerApi(app: Hono<Env>) {
 		if (!data.replace && (await c.env[name(c)].head(data.key)))
 			fail(409, "Destination already exists");
 		const saved = await target.complete(data.parts);
-		await photoAdded(c, name(c), saved);
+		await fileSaved(c, name(c), saved);
 		return c.json(describe(saved));
 	});
 	app.delete(`${base}/uploads/:id`, async (c) => {

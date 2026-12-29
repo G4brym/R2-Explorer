@@ -127,6 +127,8 @@ export default defineComponent({
 		advanced: false,
 		generation: 0,
 		quiet: false,
+		// Shown while the list is read again
+		held: null as Row[] | null,
 		filters: { recursive: true } as Filters,
 		criteria: null as object | null,
 		searchQuery: "",
@@ -151,8 +153,9 @@ export default defineComponent({
 			return this.mainStore.auth?.username;
 		},
 		displayRows() {
-			if (!this.view || !this.searchQuery) return this.rows;
-			return this.rows.filter((row) =>
+			const rows = this.held ?? this.rows;
+			if (!this.view || !this.searchQuery) return rows;
+			return rows.filter((row) =>
 				row.name.toLowerCase().includes(this.searchQuery.toLowerCase()),
 			);
 		},
@@ -452,7 +455,14 @@ export default defineComponent({
 			// Captured now, as the user can navigate while this runs
 			const bucket = this.selectedBucket;
 			const options = this.options();
-			const rows = [...this.selection];
+			// What is inside a selected folder already goes with it
+			const parents = this.selection.filter((row) => row.type === "folder");
+			const rows = this.selection.filter(
+				(row) =>
+					!parents.some(
+						(folder) => folder !== row && row.key.startsWith(folder.key),
+					),
+			);
 			if (!options || !rows.length) return;
 			const count = rows.length === 1 ? rows[0].name : `${rows.length} items`;
 			if (action === "Delete") {
@@ -587,10 +597,31 @@ export default defineComponent({
 		},
 		/** After a change: the list, its selection and the scroll stay in place. */
 		async refresh() {
-			const keys = new Set(this.selection.map((row) => row.key));
-			await this.resetAndFetchFiles(true);
-			for (const row of this.selection) keys.add(row.key);
-			this.selection = this.rows.filter((row) => keys.has(row.key));
+			const before = this.held ?? this.rows;
+			this.held = before;
+			const loaded = this.resetAndFetchFiles(true);
+			const { generation } = this;
+			await loaded;
+			// The same pages as before
+			while (
+				generation === this.generation &&
+				this.hasMore &&
+				this.rows.length < before.length
+			) {
+				const { cursor } = this;
+				await this.fetchFiles(true);
+				if (cursor === this.cursor) break;
+			}
+			if (generation !== this.generation) return;
+			this.held = null;
+			// What is selected now, as it can change while this loads
+			const rows = new Map(this.rows.map((row) => [row.key, row]));
+			const current = (row: Row | null) => (row && rows.get(row.key)) ?? null;
+			this.selection = this.selection
+				.map(current)
+				.filter((row) => row !== null);
+			this.active = current(this.active);
+			this.anchor = current(this.anchor);
 		},
 		resetAndFetchFiles: async function (quiet = false) {
 			this.generation++;
@@ -611,6 +642,7 @@ export default defineComponent({
 					}
 				: null;
 			if (!quiet) {
+				this.held = null;
 				this.anchor = null;
 				this.active = null;
 				this.menu = null;
@@ -724,7 +756,7 @@ export default defineComponent({
 				const visible = result.files.filter(
 					(row) => !row.key.startsWith(".r2-explorer/"),
 				);
-				this.rows = more ? [...this.rows, ...visible] : visible;
+				this.rows = more && this.cursor ? [...this.rows, ...visible] : visible;
 				this.cursor = result.cursor ?? null;
 				this.hasMore = result.truncated;
 			} catch (error) {

@@ -1,5 +1,6 @@
 import type { AxiosProgressEvent, AxiosRequestConfig } from "axios";
 import { api } from "boot/axios";
+import { moveLocalMarks } from "src/lib/marks";
 import type { Row, Share, StoredObject } from "src/types";
 import { useMainStore } from "stores/main-store";
 
@@ -68,6 +69,23 @@ export function folderRow(key: string, prefix: string): Row {
 
 export function sleep(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** The etag of a file when it has exactly this content, otherwise null. */
+export async function savedAs(bucket: string, key: string, file: Blob) {
+	try {
+		const { data, headers } = await api.get<ArrayBuffer>(
+			`/buckets/${bucket}/${encodeURIComponent(encode(key))}`,
+			{ responseType: "arraybuffer" },
+		);
+		if (data.byteLength !== file.size) return null;
+		const saved = new Uint8Array(data);
+		const wanted = new Uint8Array(await file.arrayBuffer());
+		if (!wanted.every((byte, i) => byte === saved[i])) return null;
+		return String(headers?.etag ?? "").replace(/^(W\/)?"|"$/g, "");
+	} catch {
+		return null;
+	}
 }
 
 export async function retryWithBackoff<T>(
@@ -225,17 +243,21 @@ export const apiHandler = {
 		);
 		return mapFile(data, prefix);
 	},
-	renameObject: (
+	renameObject: async (
 		bucket: string,
 		oldKey: string,
 		newKey: string,
 		replace = false,
+		merged = false,
 	) => {
-		return api.post(`/buckets/${bucket}/move`, {
+		const response = await api.post(`/buckets/${bucket}/move`, {
 			...(replace ? { replace } : {}),
+			...(merged ? { merged } : {}),
 			oldKey: encode(oldKey),
 			newKey: encode(newKey),
 		});
+		moveLocalMarks(bucket, oldKey, newKey);
+		return response;
 	},
 	copyObject: (
 		bucket: string,
@@ -286,8 +308,10 @@ export const apiHandler = {
 			etag?: string;
 		} = {},
 	) => {
+		let attempts = 0;
 		return await retryWithBackoff(
 			async () => {
+				attempts++;
 				return await api.post(`/buckets/${bucket}/upload`, file, {
 					params: {
 						key: encode(key),
@@ -313,7 +337,15 @@ export const apiHandler = {
 			1000,
 			10000,
 			2,
-		);
+		).catch(async (error) => {
+			// An earlier attempt may have worked, with its answer lost
+			const etag =
+				statusOf(error) === 409 && attempts > 1
+					? await savedAs(bucket, key, file)
+					: null;
+			if (etag === null) throw error;
+			return { data: { etag } };
+		});
 	},
 	listObjects: async (
 		bucket: string,

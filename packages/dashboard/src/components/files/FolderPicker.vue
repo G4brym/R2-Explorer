@@ -3,7 +3,7 @@ import { ChevronRight, Folder, FolderPlus } from "lucide-vue-next";
 import { apiHandler, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import Modal from "../ui/Modal.vue";
 import { Button } from "../ui/button";
 
@@ -80,11 +80,16 @@ async function load(more = false) {
 		if (current === request) loading.value = false;
 	}
 }
-function go(folder: string) {
+const list = ref<HTMLElement>();
+async function go(folder: string) {
 	path.value = folder;
 	creating.value = false;
 	name.value = "";
-	load();
+	await load();
+	await nextTick();
+	// The folder that had it is gone
+	if (path.value === folder && !list.value?.contains(document.activeElement))
+		list.value?.focus();
 }
 async function create() {
 	const clean = name.value.replace(/^\/+|\/+$/g, "").trim();
@@ -121,7 +126,7 @@ defineExpose({ choose });
   <Modal v-model="open" :title="question?.title" @hide="finish(null)"><article v-if="question" class="card folder-picker">
     <section class="section"><h2>{{question.title}}</h2>
       <nav class="breadcrumbs" aria-label="Destination"><template v-for="(crumb,i) in crumbs" :key="crumb.path"><ChevronRight v-if="i"/><button type="button" @click="go(crumb.path)">{{crumb.name}}</button></template></nav></section>
-    <div class="folder-list" :aria-busy="loading">
+    <div ref="list" class="folder-list" tabindex="-1" role="group" aria-label="Folders" :aria-busy="loading">
       <button v-for="folder in folders" :key="folder" type="button" class="list-item" :disabled="isBlocked(folder)" @click="go(folder)"><Folder class="file-icon folder"/><span class="truncate">{{folder.slice(path.length,-1)||'/'}}</span><ChevronRight/></button>
       <div v-if="loading" class="skeleton"/>
       <p v-else-if="failed" class="muted p-4" role="alert">{{failed}}</p>

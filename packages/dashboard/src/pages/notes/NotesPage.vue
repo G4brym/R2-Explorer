@@ -373,6 +373,16 @@ async function rename() {
 	}
 	if (note.key === target) loadNotes();
 }
+const deleteAnyway = () =>
+	new Promise<boolean>((resolve) =>
+		feedback
+			.dialog({
+				title: "Delete without saving?",
+				message: "Your last changes could not be saved, they will be lost.",
+			})
+			.onOk(() => resolve(true))
+			.onDismiss(() => resolve(false)),
+	);
 function remove() {
 	const note = opened.value;
 	if (!note) return;
@@ -384,6 +394,8 @@ function remove() {
 				: `"${titleOf(note.key)}" is deleted forever.`,
 		})
 		.onOk(async () => {
+			// So that restoring it brings back everything
+			if (!(await save()) && !(await deleteAnyway())) return;
 			window.clearTimeout(saveTimer);
 			await saving;
 			await renaming;
@@ -524,12 +536,17 @@ function linked(from: string, link: HTMLElement) {
 	};
 }
 /** Tasks can be done without editing the text. */
-function toggleTask(box: HTMLInputElement) {
+async function toggleTask(box: HTMLInputElement) {
 	const boxes = [...(rendered.value?.querySelectorAll("input") ?? [])];
-	const at = taskMarks(text.value)[boxes.indexOf(box)];
+	const index = boxes.indexOf(box);
+	const at = taskMarks(text.value)[index];
 	if (at === undefined) return;
 	const mark = text.value[at] === " " ? "x" : " ";
 	text.value = text.value.slice(0, at) + mark + text.value.slice(at + 1);
+	// It was drawn again. The keyboard continues in the same place
+	await nextTick();
+	await nextTick();
+	rendered.value?.querySelectorAll("input")[index]?.focus();
 }
 function follow(event: MouseEvent) {
 	if (event.target instanceof HTMLInputElement) {

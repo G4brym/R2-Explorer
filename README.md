@@ -132,7 +132,7 @@ Deleted objects move to `.r2-explorer/trash/` and can be restored for 30 days. C
 
 ### Advanced search
 
-Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, enable `searchIndex: true` and add a cron trigger to your `wrangler.toml`. Index results may lag behind the bucket.
+Select the filter icon to search partial paths by extension, size in bytes and local date range. Results are paginated; a sparse R2 page may be empty even when later pages match. By default searches use R2 directly. To reduce listing costs, enable `searchIndex: true` and add a cron trigger to your `wrangler.toml`. Changes made outside R2 Explorer appear in the index after the next runs.
 
 ### Sharing files and folders
 

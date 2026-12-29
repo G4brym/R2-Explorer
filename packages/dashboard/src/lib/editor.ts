@@ -94,7 +94,8 @@ export function continueList(text: string, at: number): Edit | null {
 	const [whole, space, prefix] = anyPrefix.exec(line) ?? [];
 	if (!prefix || whole === undefined) return null;
 	// An empty item ends the list
-	if (!line.slice(whole.length).trim())
+	const rest = text.slice(at).split("\n", 1)[0];
+	if (!line.slice(whole.length).trim() && !rest.trim())
 		return { from, to: at, insert: "", start: from, end: from };
 	const number = /^(\d+)\. $/.exec(prefix)?.[1];
 	const insert = `\n${space}${number ? `${Number(number) + 1}. ` : prefix.replace(/\[[xX]\]/, "[ ]")}`;

@@ -14,6 +14,7 @@ import type {
 	AppVariables,
 	R2ExplorerConfig,
 } from "../../types";
+import { indexFile } from "../buckets/search";
 import { dateFromName, readPhoto } from "./metadata";
 
 type Photo = {
@@ -71,12 +72,9 @@ async function photoFolders(
 	};
 }
 
-/** Shows a file of the library right away, without waiting for the next scan. */
-export async function photoAdded(
-	c: AppContext,
-	name: string,
-	object: R2Object,
-) {
+/** Finds a new file in the search and the library, without waiting for a scan. */
+export async function fileSaved(c: AppContext, name: string, object: R2Object) {
+	await indexFile(c, name, object);
 	const config = c.get("config");
 	if (config.apps?.photos === false || !isPhoto(object.key)) return;
 	try {

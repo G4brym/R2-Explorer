@@ -241,15 +241,21 @@ export default defineComponent({
 				});
 			} else {
 				const destKey = this.generateCopyName(row.key, false);
-				if (
-					!(await this.transferFile(
+				try {
+					const copied = await this.transferFile(
 						apiHandler.copyObject,
 						bucket,
 						row.key,
 						destKey,
-					))
-				)
+					);
+					if (!copied) return;
+				} catch (error) {
+					this.q.notify({
+						type: "negative",
+						message: `Could not duplicate the file: ${messageOf(error)}`,
+					});
 					return;
+				}
 				this.q.notify({
 					spinner: false,
 					message: "File duplicated!",
@@ -281,11 +287,7 @@ export default defineComponent({
 						statusOf(error) !== 409 ||
 						messageOf(error) !== "Destination already exists"
 					) {
-						this.q.notify({
-							type: "negative",
-							message: `Could not transfer ${key}: ${messageOf(error)}`,
-						});
-						return false;
+						throw error;
 					}
 					const choice: string = keep
 						? "keep"
@@ -329,6 +331,18 @@ export default defineComponent({
 				rules.asking = undefined;
 			}
 		},
+		/** Two folders with the same name become one. */
+		askMerge(target: string, move: boolean) {
+			return new Promise<boolean>((resolve) =>
+				this.q
+					.dialog({
+						title: "Combine the folders?",
+						message: `${target} already exists. The files of both stay together.${move ? " Share links of the folder you move stop showing its files." : ""}`,
+					})
+					.onOk(() => resolve(true))
+					.onDismiss(() => resolve(false)),
+			);
+		},
 		/** Moves or copies files and folders, and offers to undo it. */
 		async transferRows(
 			bucket: string,
@@ -336,12 +350,38 @@ export default defineComponent({
 			action: "Move" | "Copy",
 			doneMessage?: string,
 		) {
+			const inside = jobs.find(
+				({ row, target }) =>
+					row.type === "folder" &&
+					target !== row.key &&
+					target.startsWith(row.key),
+			);
+			if (inside) {
+				this.q.notify({
+					type: "negative",
+					message: `${inside.row.key} can't be inside itself`,
+				});
+				return;
+			}
 			const verb = action === "Move" ? "Moving" : "Copying";
+			const past = action === "Move" ? "moved" : "copied";
 			const run =
 				action === "Move" ? apiHandler.renameObject : apiHandler.copyObject;
 			const rules: Rules = {};
 			const moved: { from: string; to: string }[] = [];
-			const folders: { from: string; to: string }[] = [];
+			const markers: { from: string; to: string }[] = [];
+			const folders: { from: string; to: string; merged: boolean }[] = [];
+			const undo = () =>
+				action === "Move" &&
+				(moved.length || markers.length || folders.length) &&
+				!rules.replaced
+					? [
+							{
+								label: "Undo",
+								handler: () => this.undoMove(bucket, moved, markers, folders),
+							},
+						]
+					: undefined;
 			let done = 0;
 			let skipped = 0;
 			const notif = this.q.notify({
@@ -362,30 +402,62 @@ export default defineComponent({
 					let merged = false;
 					if (folder) {
 						const { data } = await apiHandler.listObjects(bucket, target);
-						merged = !!(data.objects?.length || data.delimitedPrefixes?.length);
+						merged = !!(
+							data.objects?.some(({ key }) => key !== target) ||
+							data.delimitedPrefixes?.length
+						);
+						if (merged && !(await this.askMerge(target, action === "Move"))) {
+							skipped++;
+							continue;
+						}
 						await apiHandler.createFolder(target, bucket);
 					}
-					let complete = true;
-					await pool(files, async ({ key }) => {
+					const left: string[] = [];
+					await pool(
+						files.filter(({ key }) => !key.endsWith("/")),
+						async ({ key }) => {
+							const to = target + key.slice(row.key.length);
+							const result = await this.transferFile(
+								run,
+								bucket,
+								key,
+								to,
+								rules,
+							);
+							if (!result) {
+								skipped++;
+								left.push(key);
+								return;
+							}
+							moved.push({ from: key, to: result });
+							done++;
+							notif({ caption: `${done} ${past}` });
+						},
+					);
+					if (!folder) continue;
+					// Then the folders, from the inside. Where files stay, they stay too
+					const inner = files
+						.filter(({ key }) => key.endsWith("/"))
+						.sort((a, b) => b.key.length - a.key.length);
+					for (const { key } of inner) {
+						if (left.some((file) => file.startsWith(key))) continue;
 						const to = target + key.slice(row.key.length);
-						// Subfolders have nothing to replace
-						const result = key.endsWith("/")
-							? (await run(bucket, key, to, true)) && to
-							: await this.transferFile(run, bucket, key, to, rules);
-						if (!result) {
-							skipped++;
-							complete = false;
-							return;
+						if (action === "Copy")
+							await apiHandler.copyObject(bucket, key, to, true);
+						else {
+							await apiHandler.renameObject(bucket, key, to, true, merged);
+							markers.push({ from: key, to });
 						}
-						moved.push({ from: key, to: result });
-						done++;
-						notif({ caption: `${done} of ${files.length}` });
-					});
-					if (folder && action === "Move" && complete) {
-						await apiHandler.renameObject(bucket, row.key, target);
-						// The other files of that folder stay there
-						if (!merged) folders.push({ from: row.key, to: target });
-						else rules.replaced = true;
+					}
+					if (action === "Move" && !left.length) {
+						await apiHandler.renameObject(
+							bucket,
+							row.key,
+							target,
+							false,
+							merged,
+						);
+						folders.push({ from: row.key, to: target, merged });
 					}
 				}
 			} catch (error) {
@@ -394,41 +466,42 @@ export default defineComponent({
 					spinner: false,
 					caption: "",
 					message: `${verb} stopped after ${done}: ${messageOf(error)}`,
-					timeout: 8000,
+					timeout: 10_000,
+					actions: undo(),
 				});
 				return;
 			} finally {
 				this.$bus.emit("fetchFiles");
 			}
-			const past = action === "Move" ? "moved" : "copied";
-			const undo = action === "Move" && moved.length && !rules.replaced;
+			const only = !done && jobs.length > skipped;
+			const actions = undo();
 			notif({
 				spinner: false,
 				caption: skipped ? `${skipped} skipped` : "",
 				message:
-					(done && doneMessage) ||
-					`${done} ${done === 1 ? "file" : "files"} ${past}`,
-				timeout: undo ? 10_000 : 3500,
-				actions: undo
-					? [
-							{
-								label: "Undo",
-								handler: () => this.undoMove(bucket, moved, folders),
-							},
-						]
-					: undefined,
+					(jobs.length > skipped && doneMessage) ||
+					(only
+						? `Folder ${past}`
+						: `${done} ${done === 1 ? "file" : "files"} ${past}`),
+				timeout: actions ? 10_000 : 3500,
+				actions,
 			});
 		},
 		async undoMove(
 			bucket: string,
 			files: { from: string; to: string }[],
-			folders: { from: string; to: string }[],
+			markers: { from: string; to: string }[],
+			folders: { from: string; to: string; merged: boolean }[],
 		) {
 			const back = ({ from, to }: { from: string; to: string }) =>
 				apiHandler.renameObject(bucket, to, from);
 			try {
 				await pool(files, back);
-				for (const folder of folders) await back(folder);
+				for (const marker of markers) await back(marker);
+				// What was there before the move stays
+				for (const folder of folders)
+					if (folder.merged) await apiHandler.createFolder(folder.from, bucket);
+					else await back(folder);
 				this.q.notify({ message: "Undone" });
 			} catch (error) {
 				this.q.notify({

@@ -2,7 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { retentionDays } from "../../foundation/config";
 import { admin, requireAdmin, requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { photoAdded, photoMoved, photosDeleted } from "../photos/index";
+import { fileSaved, photoMoved, photosDeleted } from "../photos/index";
 
 export const trashPrefix = ".r2-explorer/trash/";
 
@@ -191,7 +191,7 @@ export async function trash(c: AppContext) {
 			true,
 		);
 		await photoMoved(c.env.DB, bucket, name, trashPrefix + id, original.key);
-		await photoAdded(c, name, restored);
+		await fileSaved(c, name, restored);
 	}
 	if (original.name) await bucket.delete(original.name);
 	return c.json({ success: true });

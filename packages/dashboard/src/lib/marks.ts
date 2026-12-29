@@ -14,6 +14,22 @@ export async function loadMarks(bucket: string, user?: string): Promise<Marks> {
 	};
 }
 
+/** The server does this for the people that sign in. */
+export function moveLocalMarks(bucket: string, from: string, to: string) {
+	for (const list of ["favorites", "recent"]) {
+		const name = `${list}:${bucket}:local`;
+		const keys = readPreference<string[]>(name, []);
+		const moved = keys.map((key) =>
+			key === from ||
+			(from.endsWith("/") && key.endsWith("/") && key.startsWith(from))
+				? to + key.slice(from.length)
+				: key,
+		);
+		if (moved.some((key, i) => key !== keys[i]))
+			savePreference(name, [...new Set(moved)]);
+	}
+}
+
 export async function saveMarks(
 	bucket: string,
 	user: string | undefined,

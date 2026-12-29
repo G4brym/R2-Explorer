@@ -109,7 +109,8 @@ export async function openShare(c: AppContext, id: string) {
 
 /**
  * Imports the old links of a bucket. Looks again after an hour, version 1 may
- * have been used in the meantime. Only new links are read.
+ * have been used in the meantime. Only new links are read, one page per call.
+ * Returns true when there are no more.
  */
 export async function importShares(
 	db: D1Database,
@@ -127,7 +128,7 @@ export async function importShares(
 		db
 			.prepare("INSERT OR REPLACE INTO explorer_meta VALUES(?,?)")
 			.bind(key, value);
-	if (Date.now() - Number(await get(flag)) < 60 * 60 * 1000) return;
+	if (Date.now() - Number(await get(flag)) < 60 * 60 * 1000) return true;
 	const page = await bucket.list({
 		prefix: legacyPrefix,
 		cursor: (await get(cursorFlag)) ?? undefined,
@@ -159,4 +160,5 @@ export async function importShares(
 			db.prepare("DELETE FROM explorer_meta WHERE name=?").bind(cursorFlag),
 		);
 	await db.batch(statements);
+	return !page.truncated;
 }

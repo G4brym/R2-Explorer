@@ -199,7 +199,11 @@ function createApp(config: R2ExplorerConfig) {
 	});
 
 	app.onError((error, c) => {
-		if (error instanceof HTTPException) return error.getResponse();
+		if (error instanceof HTTPException) {
+			// Together with the headers that were already set
+			const response = error.getResponse();
+			return c.newResponse(response.body, response);
+		}
 		const known = r2Error(error);
 		if (known) return c.text(known[1], known[0]);
 		console.error(error);

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
-import { photoAdded } from "../photos/index";
+import { fileSaved } from "../photos/index";
 
 export class PutObject extends OpenAPIRoute {
 	schema = {
@@ -106,7 +106,7 @@ export class PutObject extends OpenAPIRoute {
 					? "This file was changed elsewhere"
 					: "Destination already exists",
 			});
-		await photoAdded(c, bucketName, saved);
+		await fileSaved(c, bucketName, saved);
 		return saved;
 	}
 }

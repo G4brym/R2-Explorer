@@ -43,6 +43,33 @@ export async function indexBucket(
 	return page.truncated;
 }
 
+/** Changes made in the app are found right away, without waiting for the cron. */
+export async function indexFile(c: AppContext, name: string, object: R2Object) {
+	const { key, size, uploaded } = object;
+	if (!c.get("config").searchIndex || /^\.r2-explorer\/|\/$/.test(key)) return;
+	try {
+		await c.env.DB.prepare(
+			"INSERT OR REPLACE INTO explorer_files VALUES(?1,?2,?3,?4,?5,coalesce((SELECT cycle FROM explorer_cursors WHERE bucket=?1),''))",
+		)
+			.bind(name, key, key.toLowerCase(), size, uploaded.getTime())
+			.run();
+	} catch (error) {
+		console.error("[r2-explorer] Search index not updated", error);
+	}
+}
+export async function unindexFile(c: AppContext, name: string, key: string) {
+	if (!c.get("config").searchIndex) return;
+	try {
+		await c.env.DB.prepare(
+			"DELETE FROM explorer_files WHERE bucket=? AND key=?",
+		)
+			.bind(name, key)
+			.run();
+	} catch (error) {
+		console.error("[r2-explorer] Search index not updated", error);
+	}
+}
+
 export async function searchFiles(c: AppContext) {
 	const name = c.req.param("bucket") ?? "";
 	const bucket = c.env[name];
@@ -73,7 +100,7 @@ export async function searchFiles(c: AppContext) {
 		const db = c.env.DB;
 		const { results } = await db
 			.prepare(
-				`SELECT key,size,uploaded FROM explorer_files WHERE bucket=? AND key>? AND substr(key,1,length(?))=? AND (? OR instr(substr(key,length(?)+1),'/')=0) AND instr(folded,?)>0 AND (?='' OR substr(folded,-length(?))=?) AND size BETWEEN ? AND ? AND uploaded BETWEEN ? AND ? ORDER BY key LIMIT 101`,
+				`SELECT key,size,uploaded FROM explorer_files WHERE bucket=? AND key>? AND substr(key,1,length(?))=? AND (? OR instr(substr(key,length(?)+1),'/')=0) AND instr(substr(folded,length(?)+1),?)>0 AND (?='' OR substr(folded,-length(?))=?) AND size BETWEEN ? AND ? AND uploaded BETWEEN ? AND ? ORDER BY key LIMIT 101`,
 			)
 			.bind(
 				name,
@@ -81,6 +108,7 @@ export async function searchFiles(c: AppContext) {
 				prefix,
 				prefix,
 				recursive === "true" ? 1 : 0,
+				prefix,
 				prefix,
 				term,
 				suffix,
@@ -110,7 +138,7 @@ export async function searchFiles(c: AppContext) {
 			allowed(c, name, o.key) &&
 			!o.key.startsWith(".r2-explorer/") &&
 			!key.endsWith("/") &&
-			key.includes(term) &&
+			key.slice(prefix.length).includes(term) &&
 			key.endsWith(suffix) &&
 			o.size >= lo &&
 			o.size <= hi &&

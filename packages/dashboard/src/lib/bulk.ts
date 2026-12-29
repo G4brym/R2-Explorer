@@ -2,7 +2,10 @@ import { api } from "boot/axios";
 import { messageOf, statusOf } from "src/appUtils";
 import { feedback } from "./feedback";
 
-/** Runs a few at a time, in order. Stops at the first error. */
+/**
+ * Runs a few at a time, in order. Stops at the first error, after finishing
+ * what was already running.
+ */
 export async function pool<T>(
 	items: T[],
 	work: (item: T) => Promise<unknown>,
@@ -18,7 +21,11 @@ export async function pool<T>(
 				throw error;
 			}
 	};
-	await Promise.all(Array.from({ length: size }, worker));
+	const results = await Promise.allSettled(
+		Array.from({ length: size }, worker),
+	);
+	for (const result of results)
+		if (result.status === "rejected") throw result.reason;
 }
 
 /** Brings files back from the recycle bin. */

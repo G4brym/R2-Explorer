@@ -2,7 +2,7 @@ import { OpenAPIRoute } from "chanfana";
 import { z } from "zod";
 import { requireKey } from "../../../foundation/permissions";
 import type { AppContext } from "../../../types";
-import { photoAdded } from "../../photos/index";
+import { fileSaved } from "../../photos/index";
 
 export class CompleteUpload extends OpenAPIRoute {
 	schema = {
@@ -64,7 +64,7 @@ export class CompleteUpload extends OpenAPIRoute {
 
 		try {
 			const resp = await multipartUpload.complete(parts);
-			await photoAdded(c, data.params.bucket, resp);
+			await fileSaved(c, data.params.bucket, resp);
 
 			return {
 				success: true,
