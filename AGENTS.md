@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-R2-Explorer is a Google Drive-like interface for Cloudflare R2 storage buckets, built as a serverless application on Cloudflare Workers. It provides an intuitive web-based UI for managing R2 object storage with features like drag-and-drop uploads, file previews, folder management, and email integration.
+R2-Explorer is a Google Drive-like interface for Cloudflare R2 storage buckets, built as a serverless application on Cloudflare Workers. It provides an intuitive web-based UI for managing R2 object storage with features like drag-and-drop uploads, file previews, folder management, and the Notes and Photos apps.
 
 **Key Characteristics:**
 - Serverless architecture using Cloudflare Workers
@@ -38,7 +38,9 @@ R2-Explorer/
   - R2 bucket operations (CRUD)
   - Multipart upload support
   - Public sharing links with password protection and expiration
-  - Email routing integration
+  - D1 database (binding `DB`) for shares, albums, favorites and indexes; migrations in `src/foundation/database.ts`
+  - Notes (`src/modules/notes`) and Photos (`src/modules/photos`)
+  - `scheduled` handler for maintenance
   - Basic auth and Cloudflare Access authentication
   - Read-only mode support
 
@@ -60,7 +62,8 @@ export function R2Explorer(config?: R2ExplorerConfig)
 - `/api/buckets/:bucket/shares` - List all share links
 - `/api/buckets/:bucket/share/:shareId` - Delete/revoke share link
 - `/share/:shareId` - Public access to shared file (no auth required)
-- `/api/emails/send` - Send emails
+- `/api/buckets/:bucket/notes*` - Notes app
+- `/api/buckets/:bucket/photos*`, `/api/buckets/:bucket/albums*` - Photos app
 
 #### 2. Dashboard Package (`packages/dashboard/`)
 - **Technology:** Vue 3, TypeScript, Tailwind CSS 4, Reka UI (shadcn-vue conventions), Lucide, Vite 7
@@ -71,7 +74,7 @@ export function R2Explorer(config?: R2ExplorerConfig)
   - Folder navigation
   - Context menus for file operations
   - Public share link creation and management
-  - Email viewer for attachments
+  - Notes and Photos apps
 
 **Build Output:** 
 - Compiled to `dist/spa/` directory
@@ -90,21 +93,14 @@ export function R2Explorer(config?: R2ExplorerConfig)
 ### R2ExplorerConfig Type
 
 ```typescript
+// See packages/worker/src/types.d.ts. Can also be (env) => config
 type R2ExplorerConfig = {
-  readonly?: boolean;           // Default: true (prevents write operations)
-  cors?: boolean;               // Enable CORS for API endpoints
-  cfAccessTeamName?: string;    // Cloudflare Access team name
-  dashboardUrl?: string;        // Custom dashboard URL
-  emailRouting?: {              // Email routing configuration
-    targetBucket: string;
-  } | false;
-  showHiddenFiles?: boolean;    // Show files starting with .
-  basicAuth?: BasicAuth | BasicAuth[]; // Basic authentication
-};
-
-type BasicAuthType = {
-  username: string;
-  password: string;
+  auth?: { users: User | User[] } | { access: { team: string; audience: string } };
+  public?: boolean;             // Required to run without auth
+  permissions?: Grant[];
+  readonly?: boolean;           // Default: true
+  recycleBin?: boolean | { retentionDays: number }; // Default: true
+  apps?: { notes?: false | {...}; photos?: false | {...} };
 };
 ```
 
@@ -218,9 +214,9 @@ export default R2Explorer({ /* config */ });
 ```
 
 ### 4. Authentication Middleware
-Two authentication methods supported:
-- **Basic Auth:** Hono's `basicAuth` middleware with custom verifier
-- **Cloudflare Access:** `@hono/cloudflare-access` middleware
+Access is blocked unless `auth` or `public: true` is set:
+- **`auth.users`:** Hono's `basicAuth` middleware with custom verifier
+- **`auth.access`:** `@hono/cloudflare-access` middleware
 
 Middleware chain: CORS → ReadOnly → Authentication → API Routes
 
@@ -229,12 +225,15 @@ Middleware chain: CORS → ReadOnly → Authentication → API Routes
 - Middleware blocks write operations (POST, PUT, DELETE)
 - Can be disabled via config for full access
 
-### 6. Email Integration
-- Cloudflare Email Routing integration
-- `receiveEmail` handler processes incoming emails
-- Emails stored in configured R2 bucket
-- Parsed with `postal-mime` library
-- Dashboard displays email with attachments
+### API v2
+- `src/modules/api` has the public API, with tokens. `/api` without a version belongs to the dashboard. Both call the same functions, so permission rules are only written once.
+
+### 6. Apps
+- The content of an app is always normal files in the bucket. D1 only stores indexes, shares, preferences and lists.
+- Thumbnails are created in the browser and stored in `.r2-explorer/thumbnails/`.
+
+### 7. Setup check
+- `src/foundation/config.ts` blocks `/api` and `/share` with a 503 `setup_required` until the configuration is valid.
 
 ## Code Style & Conventions
 
@@ -375,8 +374,8 @@ export class MyEndpoint extends OpenAPIRoute {
 4. **Secrets:** Use Wrangler secrets for sensitive config (not in code)
 5. **R2 Bucket Access:** Ensure Worker only has necessary R2 permissions
 6. **Share Links:** 
-   - Share metadata stored in `.r2-explorer/sharable-links/` prefix
-   - Passwords hashed with SHA-256
+   - Stored in D1. Links from version 1 are imported from `.r2-explorer/sharable-links/`
+   - Passwords hashed with PBKDF2, attempts are limited
    - Expiration checked on every access
    - Public `/share/:shareId` endpoint bypasses authentication
    - Consider setting download limits for sensitive files

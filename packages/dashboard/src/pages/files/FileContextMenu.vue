@@ -7,9 +7,11 @@
     <button class="list-item" data-dismiss @click="downloadObject" v-if="prop.row.type === 'file'">
       <span>Download</span>
     </button>
-    <button class="list-item" data-dismiss @click="renameObject" v-if="writable && prop.row.type === 'file'">
+    <button class="list-item" data-dismiss @click="renameObject" v-if="writable">
       <span>Rename</span>
     </button>
+    <button class="list-item" data-dismiss @click="$emit('moveObject', prop.row)" v-if="writable"><span>Move to…</span></button>
+    <button class="list-item" data-dismiss @click="$emit('copyObject', prop.row)" v-if="writable"><span>Copy to…</span></button>
     <button class="list-item" data-dismiss v-if="writable" @click="duplicateObject">
       <span>Duplicate</span>
     </button>
@@ -44,34 +46,41 @@
     </button>
   </div>
 </template>
-<script>
+<script lang="ts">
 import DownloadZip from "components/files/DownloadZip.vue";
-import { ROOT_FOLDER, apiHandler, decode, encode } from "src/appUtils";
+import { ROOT_FOLDER, encode, folderOf, messageOf } from "src/appUtils";
+import { saveFile } from "src/lib/download";
 import { feedback } from "src/lib/feedback";
 import { publicLink } from "src/publicLink";
+import type { Row } from "src/types";
 import { useMainStore } from "stores/main-store";
+import { type PropType, defineComponent } from "vue";
 
-export default {
+export default defineComponent({
 	name: "FileContextMenu",
 	components: { DownloadZip },
 	props: {
-		prop: {},
+		prop: { type: Object as PropType<{ row: Row }>, required: true },
 	},
+	emits: [
+		"renameObject",
+		"moveObject",
+		"copyObject",
+		"duplicateObject",
+		"updateMetadataObject",
+		"openObject",
+		"deleteObject",
+		"createShareLink",
+	],
 	computed: {
 		writable() {
 			return this.mainStore.canWrite(this.selectedBucket, this.prop.row.key);
 		},
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 		bucketPublicUrl: function () {
 			const bucket = this.mainStore.buckets.find(
@@ -100,7 +109,7 @@ export default {
 			this.$emit("createShareLink", this.prop.row);
 		},
 		copyInternalLink: async function () {
-			let url;
+			let url: string;
 			if (this.prop.row.type === "folder") {
 				url =
 					window.location.origin +
@@ -141,9 +150,13 @@ export default {
 				});
 			}
 		},
-		copyPublicUrl: async function (format) {
+		copyPublicUrl: async function (format?: "HTML" | "Markdown") {
 			try {
-				const url = publicLink(this.bucketPublicUrl, this.prop.row.key, format);
+				const url = publicLink(
+					this.bucketPublicUrl ?? "",
+					this.prop.row.key,
+					format,
+				);
 				await navigator.clipboard.writeText(url);
 				this.q.notify({
 					message: "Public URL copied to clipboard!",
@@ -160,24 +173,10 @@ export default {
 		},
 		downloadObject: async function () {
 			try {
-				const response = await apiHandler.downloadFile(
-					this.selectedBucket,
-					this.prop.row.key,
-					{ downloadType: "objectUrl" },
-				);
-
-				const blob = new Blob([response.data]);
-				const url = URL.createObjectURL(blob);
-				const link = document.createElement("a");
-				link.download = this.prop.row.name;
-				link.href = url;
-				document.body.appendChild(link);
-				link.click();
-				document.body.removeChild(link);
-				URL.revokeObjectURL(url);
+				await saveFile(this.selectedBucket, this.prop.row.key);
 			} catch (err) {
 				this.q.notify({
-					message: `Download failed: ${err.message || err}`,
+					message: `Download failed: ${messageOf(err)}`,
 					timeout: 5000,
 					type: "negative",
 				});
@@ -190,5 +189,5 @@ export default {
 			q: feedback,
 		};
 	},
-};
+});
 </script>

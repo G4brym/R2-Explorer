@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import BucketPicker from "components/main/BucketPicker.vue";
 import { useMainStore } from "stores/main-store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithContext } from "../helpers";
 
 describe("BucketPicker", () => {

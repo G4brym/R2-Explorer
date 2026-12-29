@@ -1,8 +1,10 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { write } from "./transfer";
 
 export class PutMetadata extends OpenAPIRoute {
 	schema = {
@@ -55,17 +57,22 @@ export class PutMetadata extends OpenAPIRoute {
 		}
 
 		requireKey(c, bucketName, filePath);
-		const object = await bucket.get(filePath);
+		const object = await bucket.head(filePath);
 
 		if (object === null) {
 			// Add this check
 			throw new HTTPException(404, { message: "Object not found" });
 		}
 
-		// object.body is now safe to access
-		return await bucket.put(filePath, object.body, {
-			customMetadata: data.body.customMetadata,
-			httpMetadata: data.body.httpMetadata,
-		});
+		return await write(
+			bucket,
+			object,
+			filePath,
+			{
+				customMetadata: data.body.customMetadata,
+				httpMetadata: parseMetadata(data.body.httpMetadata),
+			},
+			true,
+		);
 	}
 }

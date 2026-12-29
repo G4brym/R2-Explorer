@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 test("search nested files by fragment, extension, size and date", async ({
 	page,
 	request,

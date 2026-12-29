@@ -3,12 +3,13 @@
     <section class="section py-2 text-subtitle2">
       <button class="flex items-center justify-between w-full" :aria-expanded="!collapsed" @click="collapsed=!collapsed">Uploads ({{ uploads.items.length }}) <span>{{collapsed?"Expand":"Minimize"}}</span></button>
     </section>
+    <div v-if="conflicts.length > 1" v-show="!collapsed" class="conflicts"><span class="w-full">{{conflicts.length}} names are already in use</span><Button variant="outline" @click="solve(conflicts,'replace')">Replace all</Button><Button variant="outline" @click="solve(conflicts,'keep')">Keep all</Button><Button variant="ghost" @click="conflicts.forEach(cancel)">Skip all</Button></div>
     <hr />
     <div v-show="!collapsed" separator class="items upload-list">
       <div class="list-item" v-for="item in uploads.items" :key="item.id" data-testid="upload-item">
         <span>
           <span class="item-label ellipsis" :title="`${item.bucket}/${item.key}`">{{ item.name }}</span>
-          <progress max="1"
+          <progress v-if="item.status!=='conflict'" max="1"
             :value="progress(item)"
             :color="item.status === 'error' ? 'negative' : 'primary'"
             :aria-label="`Upload progress of ${item.name}`"
@@ -16,6 +17,7 @@
           />
           <span class="item-label" data-testid="upload-status">{{ describe(item) }}</span>
           <span v-if="item.error" caption class="item-label text-negative" role="alert">{{ item.error }}</span>
+          <span v-if="item.status==='conflict'" class="conflicts"><Button variant="outline" @click="solve([item],'replace')">Replace</Button><Button variant="outline" @click="solve([item],'keep')">Keep both</Button><Button variant="ghost" @click="cancel(item)">Skip</Button></span>
         </span>
         <span>
           <div class="row no-wrap">
@@ -48,20 +50,31 @@
   </article>
 </template>
 
-<script>
+<script lang="ts">
+import { Button } from "components/ui/button";
 import { bytesToSize } from "src/appUtils";
-import { attachFile, cancel, pause, resume, uploads } from "./uploadManager";
+import { defineComponent } from "vue";
+import {
+	type UploadItem,
+	attachFile,
+	cancel,
+	pause,
+	resume,
+	solve,
+	uploads,
+} from "./uploadManager";
 
-const LABELS = {
+const LABELS: Partial<Record<UploadItem["status"], string>> = {
 	queued: "Waiting",
 	completing: "Finishing",
 	paused: "Paused",
+	conflict: "This name is already in use",
 	error: "Failed",
 	"needs-file": "Select the same file to resume",
 	cancelling: "Cancelling",
 };
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number) {
 	const total = Math.ceil(seconds);
 	const hours = Math.floor(total / 3600);
 	const minutes = Math.floor((total % 3600) / 60);
@@ -69,19 +82,31 @@ function formatDuration(seconds) {
 	return minutes > 0 ? `${minutes}m ${total % 60}s` : `${total}s`;
 }
 
-export default {
+export default defineComponent({
 	name: "UploadPanel",
-	data: () => ({ uploads, collapsed: false }),
+	components: { Button },
+	computed: {
+		conflicts(): UploadItem[] {
+			return this.uploads.items.filter((item) => item.status === "conflict");
+		},
+	},
+	data: () => ({
+		uploads,
+		collapsed: false,
+		picker: null as HTMLInputElement | null,
+	}),
 	methods: {
 		attachFile,
 		cancel,
 		pause,
 		resume,
-		progress(item) {
+		solve,
+		progress(item: UploadItem) {
 			return item.size > 0 ? item.loaded / item.size : 0;
 		},
-		describe(item) {
+		describe(item: UploadItem) {
 			const percent = `${Math.floor(this.progress(item) * 100)}%`;
+			if (item.status === "conflict") return LABELS.conflict;
 			if (item.status !== "uploading") {
 				return `${LABELS[item.status]} · ${percent}`;
 			}
@@ -91,18 +116,19 @@ export default {
 			const speed = bytesToSize(Math.max(1, item.speed));
 			return `${percent} · ${speed}/s · ${eta} left`;
 		},
-		selectFile(item) {
+		selectFile(item: UploadItem) {
 			// Kept in the instance so it isn't garbage collected while choosing
-			this.picker = document.createElement("input");
-			this.picker.type = "file";
-			this.picker.onchange = (event) => {
-				const file = event.target.files[0];
+			const picker = document.createElement("input");
+			this.picker = picker;
+			picker.type = "file";
+			picker.onchange = () => {
+				const file = picker.files?.[0];
 				if (file) this.attachFile(item, file);
 			};
-			this.picker.click();
+			picker.click();
 		},
 	},
-};
+});
 </script>
 
 <style lang="scss" scoped>
@@ -114,6 +140,15 @@ export default {
   max-width: calc(100vw - 32px);
   z-index: 35;box-shadow:var(--shadow);border:1px solid var(--border);@media(max-width:799px){bottom:84px;}
 }
+
+.conflicts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+}
+.section + .conflicts { padding: 0 16px 12px; }
 
 .upload-list {
   max-height: 40vh;

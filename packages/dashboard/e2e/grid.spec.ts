@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 test("grid loads a thumbnail and supports keyboard navigation", async ({
 	page,
 	request,

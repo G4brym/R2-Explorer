@@ -9,8 +9,10 @@ type Bucket = {
 };
 type Settings = {
 	readonly?: boolean;
+	public?: boolean;
 	recycleBin?: boolean;
-	emailRouting?: boolean | { targetBucket: string };
+	recycleBinDays?: number;
+	apps?: { notes?: false | { folder: string }; photos?: boolean };
 	showHiddenFiles?: boolean;
 };
 type Identity = { username?: string; type?: string };
@@ -33,6 +35,7 @@ export const useMainStore = defineStore("main", {
 		auth: {} as Identity | undefined,
 		config: {} as Settings,
 		version: "",
+		setupProblem: "",
 		showHiddenFiles: false,
 
 		// Frontend data
@@ -101,6 +104,13 @@ export const useMainStore = defineStore("main", {
 				return true;
 			} catch (cause) {
 				const error = cause as AxiosError<string>;
+				const setup = error.response?.data as unknown as
+					| { code?: string; message?: string }
+					| undefined;
+				if (setup?.code === "setup_required") {
+					this.setupProblem = setup.message ?? "Unknown problem";
+					return false;
+				}
 				if (error.response?.status === 302) {
 					// Handle cloudflare access login page
 					const nextUrl = error.response.headers.Location;
@@ -111,10 +121,20 @@ export const useMainStore = defineStore("main", {
 
 				if (handleError) {
 					const respText = error.response?.data ?? "Server unavailable";
-					if (respText === "Authentication error: Basic Auth required") {
+					// A saved user that no longer has access can sign in as someone else
+					const denied =
+						error.response?.status === 403 &&
+						!!api.defaults.headers.common.Authorization;
+					if (denied) q.notify({ type: "negative", message: respText });
+					if (
+						denied ||
+						respText === "Authentication error: Basic Auth required"
+					) {
+						// The router doesn't know the page yet when the app is starting
+						const { pathname = "/", search = "", hash = "" } = window.location;
 						await router.push({
 							name: "login",
-							query: { next: router.currentRoute.value.fullPath },
+							query: { next: pathname + search + hash },
 						});
 						return;
 					}

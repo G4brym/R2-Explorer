@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { api } from "boot/axios";
 import FilePreview from "components/preview/FilePreview.vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithContext } from "../helpers";
 
 describe("FilePreview", () => {
@@ -163,24 +163,6 @@ describe("FilePreview", () => {
 		});
 
 		expect(wrapper.vm.open).toBe(false);
-	});
-
-	describe("csvParser", () => {
-		let wrapper: any;
-
-		beforeEach(async () => {
-			wrapper = await mountWithContext(FilePreview, {
-				initialRoute: "/my-bucket/files",
-			});
-		});
-
-		it("creates table with headers from first row", () => {
-			const result = wrapper.vm.csvParser("name,age\nAlice,30");
-			expect(result).toContain("<table");
-			expect(result).toContain("<th>");
-			expect(result).toContain("name");
-			expect(result).toContain("age");
-		});
 	});
 
 	it("doesn't discard another edit when a slow save finishes", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject } from "./helpers";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 test("copies safe public links in three formats", async ({
 	page,
 	context,

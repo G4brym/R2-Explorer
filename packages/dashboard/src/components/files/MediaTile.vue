@@ -5,16 +5,17 @@
     <FileIcon v-else :name="row.name" :folder="row.type==='folder'"/>
   </div>
 </template>
-<script setup>
+<script setup lang="ts">
 import { api } from "boot/axios";
+import type { Row } from "src/types";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import FileIcon from "./FileIcon.vue";
-const props = defineProps({ bucket: String, row: Object });
-const tile = ref(null);
+const props = defineProps<{ bucket: string; row: Row }>();
+const tile = ref<HTMLElement>();
 const url = ref("");
 const video = /\.(mp4|webm|mov)$/i.test(props.row.key);
-let observer;
-let controller;
+let observer: IntersectionObserver | undefined;
+let controller: AbortController | undefined;
 function release() {
 	controller?.abort();
 	if (url.value) URL.revokeObjectURL(url.value);
@@ -44,7 +45,7 @@ onMounted(() => {
 		},
 		{ rootMargin: "120px" },
 	);
-	observer.observe(tile.value);
+	if (tile.value) observer.observe(tile.value);
 });
 onBeforeUnmount(() => {
 	observer?.disconnect();

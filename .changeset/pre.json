@@ -1,0 +1,11 @@
+{
+  "mode": "pre",
+  "tag": "beta",
+  "initialVersions": {
+    "r2-explorer-dashboard": "0.0.1",
+    "docs-new": "1.0.0",
+    "r2-explorer-github-action": "0.0.1",
+    "r2-explorer": "1.2.0"
+  },
+  "changesets": []
+}

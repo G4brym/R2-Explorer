@@ -5,11 +5,13 @@ export default {
 		return R2Explorer({
 			readonly: false,
 			...(request.headers.get("x-test-login") === "on"
-				? { basicAuth: { username: "member", password: "test-only" } }
-				: {}),
+				? { auth: { users: { username: "member", password: "test-only" } } }
+				: ["x-test-roles", "x-test-setup"].some((h) => request.headers.has(h))
+					? {}
+					: { public: true }),
 			...(request.headers.get("x-test-roles") === "on"
 				? {
-						basicAuth: { username: "writer", password: "test-only" },
+						auth: { users: { username: "writer", password: "test-only" } },
 						permissions: [
 							{
 								bucket: "MY_BUCKET",

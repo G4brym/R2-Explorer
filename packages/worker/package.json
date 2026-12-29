@@ -2,8 +2,14 @@
 	"name": "r2-explorer",
 	"version": "1.2.0",
 	"description": "A Google Drive Interface for your Cloudflare R2 Buckets",
-	"main": "./dist/index.js",
-	"module": "./dist/index.mjs",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
 	"types": "./dist/index.d.ts",
 	"files": [
 		"dashboard",
@@ -14,7 +20,7 @@
 		"README.md"
 	],
 	"scripts": {
-		"build": "tsup src/index.ts --format cjs,esm --dts && cp -R ../dashboard/dist/spa/ dashboard/ && cp ../../README.md . && cp ../../LICENSE . && mkdir -p docs/getting-started docs/guides && cp ../docs/index.md docs/ && cp ../docs/getting-started/*.md docs/getting-started/ && cp ../docs/guides/*.md docs/guides/",
+		"build": "tsup src/index.ts --format esm --dts && cp -R ../dashboard/dist/spa/ dashboard/ && cp ../../README.md . && cp ../../LICENSE . && mkdir -p docs/getting-started docs/guides && cp ../docs/index.md docs/ && cp ../docs/getting-started/*.md docs/getting-started/ && cp ../docs/guides/*.md docs/guides/",
 		"lint": "npx @biomejs/biome check src/ tests/ || (npx @biomejs/biome check --write src/ tests/; exit 1)",
 		"test": "tsc && npx vitest run --config tests/vitest.config.mts",
 		"package": "npm run build && npm pack",
@@ -39,9 +45,7 @@
 		"typescript",
 		"npm",
 		"package",
-		"cjs",
 		"esm",
-		"umd",
 		"typed"
 	],
 	"author": "Gabriel Massadas",
@@ -68,8 +72,7 @@
 	},
 	"dependencies": {
 		"@hono/cloudflare-access": "^0.3.1",
-		"chanfana": "^2.8.3",
-		"postal-mime": "^2.7.6",
-		"zod": "^3.25.76"
+		"chanfana": "^3.7.1",
+		"zod": "^4.6.7"
 	}
 }

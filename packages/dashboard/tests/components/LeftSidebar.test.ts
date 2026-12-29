@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import LeftSidebar from "components/main/LeftSidebar.vue";
 import { useMainStore } from "stores/main-store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithContext } from "../helpers";
 
 describe("LeftSidebar", () => {
@@ -54,26 +54,16 @@ describe("LeftSidebar", () => {
 		expect(wrapper.text()).toContain("Files");
 	});
 
-	it("shows Email nav when emailRouting is enabled", async () => {
+	it("shows only the enabled apps", async () => {
 		const wrapper = await mountWithContext(LeftSidebar, {
 			initialRoute: "/my-bucket/files",
 		});
 		const store = useMainStore();
-		store.config = { emailRouting: true } as any;
+		expect(wrapper.text()).not.toContain("Notes");
+		store.config = { apps: { notes: { folder: "Notes/" }, photos: false } };
 		await wrapper.vm.$nextTick();
-
-		expect(wrapper.text()).toContain("Email");
-	});
-
-	it("hides Email nav when emailRouting is false", async () => {
-		const wrapper = await mountWithContext(LeftSidebar, {
-			initialRoute: "/my-bucket/files",
-		});
-		const store = useMainStore();
-		store.config = { emailRouting: false } as any;
-		await wrapper.vm.$nextTick();
-
-		expect(wrapper.text()).not.toContain("Email");
+		expect(wrapper.text()).toContain("Notes");
+		expect(wrapper.text()).not.toContain("Photos");
 	});
 
 	it("shows Info button", async () => {
@@ -118,6 +108,8 @@ describe("LeftSidebar", () => {
 				initialRoute: "/my-bucket/files",
 			});
 			expect(w.vm.isUpdateAvailable("2.0.0", "1.0.0")).toBe(false);
+			expect(w.vm.isUpdateAvailable("2.0.0-beta.3", "2.0.0")).toBe(true);
+			expect(w.vm.isUpdateAvailable("2.0.0-beta.3", "1.3.0")).toBe(false);
 		});
 	});
 });

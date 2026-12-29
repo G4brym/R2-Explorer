@@ -1,10 +1,12 @@
-import { env, createExecutionContext } from "cloudflare:test";
-import { it, expect } from "vitest";
-import { indexBucket } from "../../src";
+import { createExecutionContext, env } from "cloudflare:test";
+import { expect, it } from "vitest";
+import { migrate } from "../../src/foundation/database";
+import { indexBucket } from "../../src/modules/buckets/search";
 import { createTestApp, createTestRequest } from "./setup";
 it("refreshes the D1 index and removes stale entries", async () => {
 	const bucket = env.MY_TEST_BUCKET_1;
-	const db = (env as unknown as { EXPLORER_INDEX: D1Database }).EXPLORER_INDEX;
+	const db = env.DB;
+	await migrate(db);
 	const app = createTestApp({ searchIndex: true });
 	const key = "nested/Café.jpg";
 	await bucket.put(key, "test");

@@ -1,8 +1,10 @@
 import { OpenAPIRoute } from "chanfana";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { parseMetadata } from "../../foundation/dates";
 import { requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { fileSaved } from "../photos/index";
 
 export class PutObject extends OpenAPIRoute {
 	schema = {
@@ -25,6 +27,14 @@ export class PutObject extends OpenAPIRoute {
 			}),
 			query: z.object({
 				key: z.string().describe("base64 encoded file key"),
+				createOnly: z
+					.enum(["true", "false"])
+					.optional()
+					.describe("Answer 409 instead of replacing a file"),
+				etag: z
+					.string()
+					.optional()
+					.describe("Answer 409 when the file is no longer this version"),
 				customMetadata: z
 					.string()
 					.nullable()
@@ -79,14 +89,24 @@ export class PutObject extends OpenAPIRoute {
 			}
 		}
 
-		// Dates are strings in JSON
-		if (typeof httpMetadata?.cacheExpiry === "string")
-			httpMetadata.cacheExpiry = new Date(httpMetadata.cacheExpiry);
-
 		requireKey(c, bucketName, key);
-		return await bucket.put(key, c.req.raw.body, {
+		const saved = await bucket.put(key, c.req.raw.body, {
 			customMetadata: customMetadata,
-			httpMetadata: httpMetadata,
+			httpMetadata: parseMetadata(httpMetadata),
+			onlyIf:
+				data.query.createOnly === "true"
+					? new Headers({ "If-None-Match": "*" })
+					: data.query.etag
+						? { etagMatches: data.query.etag }
+						: undefined,
 		});
+		if (!saved)
+			throw new HTTPException(409, {
+				message: data.query.etag
+					? "This file was changed elsewhere"
+					: "Destination already exists",
+			});
+		await fileSaved(c, bucketName, saved);
+		return saved;
 	}
 }

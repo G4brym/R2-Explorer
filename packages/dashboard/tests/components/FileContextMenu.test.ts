@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import FileContextMenu from "pages/files/FileContextMenu.vue";
 import { useMainStore } from "stores/main-store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithContext } from "../helpers";
 
 const fileProp = {
@@ -58,7 +58,7 @@ describe("FileContextMenu", () => {
 		expect(text).toContain("Open");
 		expect(text).toContain("Delete");
 		expect(text).toContain("Download ZIP");
-		expect(text).not.toContain("Rename");
+		expect(text).toContain("Rename");
 		expect(text).not.toContain("Update Metadata");
 		expect(text).toContain("Create Share Link");
 	});

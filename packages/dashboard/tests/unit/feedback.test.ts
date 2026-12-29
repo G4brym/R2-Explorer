@@ -8,10 +8,10 @@ it("shows overlapping dialogs one after the other", () => {
 	feedback.dialog({ title: "2", message: "" }).onOk(second);
 	expect(question.value?.title).toBe("1");
 	question.value?.finish("a");
-	expect(first).toHaveBeenCalledWith("a");
+	expect(first).toHaveBeenCalledWith("a", false);
 	expect(second).not.toHaveBeenCalled();
 	expect(question.value?.title).toBe("2");
 	question.value?.finish("b");
-	expect(second).toHaveBeenCalledWith("b");
+	expect(second).toHaveBeenCalledWith("b", false);
 	expect(question.value).toBeNull();
 });

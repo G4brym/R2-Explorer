@@ -3,6 +3,24 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireAdmin } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
+import { openShare, revokeShare } from "../shares";
+
+export async function deleteShare(
+	c: AppContext,
+	bucketName: string,
+	shareId: string,
+) {
+	requireAdmin(c, bucketName);
+	const bucket = c.env[bucketName];
+	const share = await openShare(c, shareId);
+	if (share?.bucket !== bucketName) {
+		throw new HTTPException(404, {
+			message: `Share link not found: ${shareId}`,
+		});
+	}
+
+	await revokeShare(c.env.DB, bucket, shareId);
+}
 
 export class DeleteShareLink extends OpenAPIRoute {
 	schema = {
@@ -42,20 +60,8 @@ export class DeleteShareLink extends OpenAPIRoute {
 			});
 		}
 
-		const shareId = data.params.shareId;
-		const shareKey = `.r2-explorer/sharable-links/${shareId}.json`;
-
-		// Verify the share exists before deleting
-		const shareExists = await bucket.head(shareKey);
-		if (!shareExists) {
-			throw new HTTPException(404, {
-				message: `Share link not found: ${shareId}`,
-			});
-		}
-
-		// Delete the share metadata
-		await bucket.delete(shareKey);
-
+		const { shareId } = data.params;
+		await deleteShare(c, bucketName, shareId);
 		return c.json({ success: true });
 	}
 }

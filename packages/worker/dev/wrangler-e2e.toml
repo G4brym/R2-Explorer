@@ -7,3 +7,8 @@ assets = { directory = "../../dashboard/dist/spa", binding = "ASSETS", html_hand
 [[r2_buckets]]
 binding = 'MY_BUCKET'
 bucket_name = 'my-bucket'
+
+[[d1_databases]]
+binding = "DB"
+database_name = "r2-explorer"
+database_id = "local"

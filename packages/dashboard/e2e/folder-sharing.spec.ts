@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { BUCKET, uploadFile, deleteObject, cleanupPrefix } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, cleanupPrefix, deleteObject, uploadFile } from "./helpers";
 test("shares a virtual folder, edits its limit and counts downloads", async ({
 	page,
 	request,
@@ -33,6 +33,11 @@ test("shares a virtual folder, edits its limit and counts downloads", async ({
 		expect((await request.get(url)).status()).toBe(403);
 	} finally {
 		await deleteObject(request, key);
+		// Links are in the database, they would be there in the next run
+		const shares = `/api/v2/buckets/${BUCKET}/shares`;
+		const list = (await (await request.get(shares)).json()).shares;
+		for (const share of list.filter((s: { key: string }) => s.key === "ab?/"))
+			await request.delete(`${shares}/${share.id}`);
 		await cleanupPrefix(request, ".r2-explorer/sharable-links/");
 	}
 });

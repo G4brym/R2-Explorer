@@ -11,7 +11,7 @@
         <section class="section pt-0">
           <UiField dense v-model="newFolderName" autofocus
                    lazy-rules
-                   :rules="[ val => val && val.length > 0 || 'Please type something']" />
+                   :rules="[ (val: string) => val && val.length > 0 || 'Please type something']" />
         </section>
 
         <footer align="right" class="actions text-primary">
@@ -23,8 +23,9 @@
   </UiModal>
 </template>
 
-<script>
-import { ROOT_FOLDER, apiHandler, decode } from "src/appUtils";
+<script lang="ts">
+import { apiHandler, folderOf, messageOf } from "src/appUtils";
+import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import { defineComponent } from "vue";
 
@@ -43,14 +44,20 @@ export default defineComponent({
 		},
 		onSubmit: async function () {
 			this.loading = true;
-			await apiHandler.createFolder(
-				`${this.selectedFolder + this.newFolderName.replace(/^\/+/, "")}/`,
-				this.selectedBucket,
-			);
-			this.$bus.emit("fetchFiles");
-			this.loading = false;
-			this.modal = false;
-			this.newFolderName = "";
+			try {
+				await apiHandler.createFolder(
+					`${this.selectedFolder + this.newFolderName.replace(/^\/+/, "")}/`,
+					this.selectedBucket,
+				);
+				this.cancel();
+				this.$bus.emit("fetchFiles");
+			} catch (error) {
+				this.loading = false;
+				feedback.notify({
+					type: "negative",
+					message: `Could not create the folder: ${messageOf(error)}`,
+				});
+			}
 		},
 		open: function () {
 			this.modal = true;
@@ -58,16 +65,10 @@ export default defineComponent({
 	},
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 	},
 	setup() {

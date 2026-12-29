@@ -2,10 +2,10 @@
 import {
 	Box,
 	Check,
-	Command,
 	Monitor,
 	Moon,
 	PanelLeft,
+	Search,
 	Sun,
 } from "lucide-vue-next";
 import {
@@ -30,7 +30,7 @@ defineEmits(["toggle", "commands"]);
   <div class="grow"/>
   <button v-if="mainStore.auth?.type==='basic-auth'" @click="useAuthStore().LogOut($router)">Sign out</button>
   <RouterLink v-if="mainStore.canSignIn" :to="{name:'login'}">Sign in</RouterLink>
-  <button class="commands" aria-label="Command palette" @click="$emit('commands')"><Command/><span>Commands</span><kbd>Ctrl K</kbd></button>
+  <button class="commands" aria-label="Command palette" @click="$emit('commands')"><Search/><span>Search</span><kbd>Ctrl K</kbd></button>
   <DropdownMenuRoot><DropdownMenuTrigger class="icon-btn" aria-label="Appearance"><component :is="theme==='light'?Sun:theme==='dark'?Moon:Monitor"/></DropdownMenuTrigger>
     <DropdownMenuPortal><DropdownMenuContent class="menu" align="end" :side-offset="6">
       <DropdownMenuItem v-for="(label,id) in {auto:'System',light:'Light',dark:'Dark'}" :key="id" @select="choose(id)">{{label}}<Check v-if="theme===id" class="ml-auto"/></DropdownMenuItem>

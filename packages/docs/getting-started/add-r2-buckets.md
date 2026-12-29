@@ -4,14 +4,10 @@ The R2 Explorer will only be able to access the buckets you give it access to.
 
 After creating the buckets you want in the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/r2/overview).
 
-Update your `wrangler.toml` file, and add the binding for all the buckets you want to access. In this example i'm
+Add a binding to your `wrangler.toml` file for each bucket you want to access, and keep everything that is already there. In this example I'm
 adding 2 buckets to my application called `personal-files` and `server-backups`:
 
 ```toml
-name = "my-r2-explorer"
-main = "src/index.ts"
-compatibility_date = "2023-05-12"
-
 [[r2_buckets]]
 binding = 'personal-files'
 bucket_name = 'personal-files'

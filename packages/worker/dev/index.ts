@@ -1,22 +1,10 @@
 import { R2Explorer } from "../src";
 
-const baseConfig = {
+export default R2Explorer((env) => ({
 	readonly: false,
 	cors: true,
 	showHiddenFiles: true,
-};
-
-export default {
-	async email(event, env, context) {
-		await R2Explorer(baseConfig).email(event, env, context);
+	auth: {
+		users: { username: env.BASIC_USERNAME, password: env.BASIC_PASSWORD },
 	},
-	async fetch(request, env, context) {
-		return R2Explorer({
-			...baseConfig,
-			basicAuth: {
-				username: env.BASIC_USERNAME,
-				password: env.BASIC_PASSWORD,
-			},
-		}).fetch(request, env, context);
-	},
-};
+}));

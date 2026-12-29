@@ -884,8 +884,11 @@
 }
 .notices {
 	position: fixed;
-	right: 18px;
+	left: 50%;
 	bottom: 18px;
+	transform: translateX(-50%);
+	width: max-content;
+	justify-items: center;
 	z-index: 110;
 	max-width: calc(100vw - 36px);
 	display: grid;
@@ -915,12 +918,24 @@
 .auth-panel .brand {
 	margin-bottom: 36px;
 }
-.mailbox td:first-child {
-	padding-left: 18px;
+.banner {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-radius: 12px;
+	margin-bottom: 18px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	font-size: 13px;
 }
-.mailbox .email-unread td {
-	font-weight: 640;
-	color: var(--fg);
+.banner progress {
+	margin-top: 6px;
+}
+@media (max-width: 799px) {
+	.banner {
+		flex-wrap: wrap;
+	}
 }
 .markdown table {
 	width: 100%;
@@ -1160,22 +1175,6 @@
 	.notices {
 		bottom: 84px;
 	}
-	.mailbox tr {
-		display: grid;
-		padding: 10px;
-	}
-	.mailbox td {
-		height: auto;
-		white-space: normal !important;
-		padding: 2px !important;
-		border: none !important;
-	}
-	.mailbox thead {
-		display: none;
-	}
-	.mailbox tr + tr {
-		border-top: 1px solid var(--border);
-	}
 }
 @media (prefers-reduced-motion: reduce) {
 	* {
@@ -1293,10 +1292,6 @@
 svg.lucide:not(.file-icon) {
 	stroke: currentColor;
 }
-.file-table.mailbox th:first-child {
-	text-align: left;
-	padding-left: 18px;
-}
 
 .markdown :is(ul, ol) {
 	padding-left: 22px;
@@ -1312,4 +1307,33 @@ svg.lucide:not(.file-icon) {
 .markdown blockquote {
 	padding-left: 12px;
 	border-left: 3px solid var(--border);
+}
+.chip {
+	padding: 4px 12px;
+	border: 1px solid var(--border);
+	border-radius: 20px;
+	font-size: 12px;
+	color: var(--sub);
+}
+.chip:hover {
+	background: var(--muted);
+}
+.chip[aria-pressed="true"] {
+	background: var(--tint);
+	border-color: transparent;
+	color: var(--accent);
+}
+.notice .action {
+	color: var(--accent);
+	font-weight: 640;
+}
+.notice .action:hover {
+	text-decoration: underline;
+}
+@media (max-width: 799px) {
+	/* The bottom has the navigation, the uploads and the buttons of the dialogs */
+	.notices {
+		top: 12px;
+		bottom: auto;
+	}
 }

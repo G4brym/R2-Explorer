@@ -23,16 +23,19 @@
 
 </template>
 
-<script>
-import { ROOT_FOLDER, apiHandler, decode } from "src/appUtils";
+<script lang="ts">
+import { ROOT_FOLDER, apiHandler, folderOf, messageOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
+import { defineComponent } from "vue";
 import { enqueue, setOnIdle } from "./uploadManager";
 
-export default {
+type Folders = Record<string, File[]>;
+
+export default defineComponent({
 	data: () => ({
 		isHover: false,
-		filelist: [], // Store our uploaded files
+		mounted: false,
 		dragContainer: {
 			top: 0,
 			bottom: 0,
@@ -42,26 +45,20 @@ export default {
 	}),
 	computed: {
 		selectedBucket: function () {
-			return this.$route.params.bucket;
+			return this.$route.params.bucket as string;
 		},
 		selectedFolder: function () {
-			if (
-				this.$route.params.folder &&
-				this.$route.params.folder !== ROOT_FOLDER
-			) {
-				return decode(this.$route.params.folder);
-			}
-			return "";
+			return folderOf(this.$route.params);
 		},
 	},
 	methods: {
 		openFilesUploader() {
-			this.$refs.filesUploader.click();
+			(this.$refs.filesUploader as HTMLInputElement).click();
 		},
 		openFoldersUploader() {
-			this.$refs.foldersUploader.click();
+			(this.$refs.foldersUploader as HTMLInputElement).click();
 		},
-		dragover(event) {
+		dragover(event: DragEvent) {
 			if (!event.dataTransfer?.types.includes("Files")) return;
 			if (
 				!this.mainStore.canWrite(this.selectedBucket, this.selectedFolder) ||
@@ -70,7 +67,9 @@ export default {
 				return;
 			}
 
-			const coordinates = this.$refs.dragContainer.getBoundingClientRect();
+			const coordinates = (
+				this.$refs.dragContainer as HTMLElement
+			).getBoundingClientRect();
 			this.dragContainer = {
 				top: coordinates.top,
 				bottom: coordinates.bottom,
@@ -80,7 +79,7 @@ export default {
 
 			this.isHover = true;
 		},
-		dragleave(event) {
+		dragleave(event: DragEvent) {
 			if (this.isHover === false) {
 				return;
 			}
@@ -94,15 +93,17 @@ export default {
 				this.isHover = false;
 			}
 		},
-		inputFiles(event) {
-			const files = Array.from(event.target.files);
+		inputFiles(event: Event) {
+			const input = event.target as HTMLInputElement;
+			const files = Array.from(input.files ?? []);
 			// Allow selecting the same file again
-			event.target.value = "";
+			input.value = "";
 			this.uploadFiles({ "": files });
 		},
-		inputFolders(event) {
-			const folders = {};
-			for (const file of event.target.files) {
+		inputFolders(event: Event) {
+			const input = event.target as HTMLInputElement;
+			const folders: Folders = {};
+			for (const file of input.files ?? []) {
 				const lastIndex = file.webkitRelativePath.lastIndexOf("/");
 				const path = file.webkitRelativePath.slice(0, lastIndex);
 
@@ -114,16 +115,20 @@ export default {
 			}
 
 			// Allow selecting the same folder again
-			event.target.value = "";
+			input.value = "";
 			this.uploadFiles(folders);
 		},
 		/** Captured early, as the user can navigate while files are processed. */
 		destination() {
 			return { bucket: this.selectedBucket, parentFolder: this.selectedFolder };
 		},
-		async uploadFiles(folders, { bucket, parentFolder } = this.destination()) {
+		async uploadFiles(
+			folders: Folders,
+			destination?: { bucket: string; parentFolder: string },
+		) {
+			const { bucket, parentFolder } = destination ?? this.destination();
 			if (!this.mainStore.canWrite(bucket, parentFolder)) return;
-			const uploads = [];
+			const uploads: { file: File; key: string; createOnly: boolean }[] = [];
 			let createdFolders = false;
 
 			for (const [folder, files] of Object.entries(folders)) {
@@ -133,7 +138,7 @@ export default {
 						createdFolders = true;
 					} catch (e) {
 						// Files can still be uploaded without the folder placeholder
-						console.error(`Unable to create folder ${folder}: ${e.message}`);
+						console.error(`Unable to create folder ${folder}: ${messageOf(e)}`);
 					}
 				}
 
@@ -147,7 +152,12 @@ export default {
 				}
 
 				for (const file of files) {
-					uploads.push({ file, key: targetFolder + file.name });
+					// Never replaces a file without asking
+					uploads.push({
+						file,
+						key: targetFolder + file.name,
+						createOnly: true,
+					});
 				}
 			}
 
@@ -157,22 +167,26 @@ export default {
 
 			await enqueue(uploads, bucket);
 		},
-		onUploadsFinished(count) {
+		onUploadsFinished(count: number) {
 			this.q.notify({
-				group: false,
-				icon: "done",
 				message: count === 1 ? "File uploaded!" : `${count} files uploaded!`,
 				timeout: 5000,
 			});
-			this.$bus.emit("fetchFiles");
+			// Other pages know about their own uploads
+			if (this.mounted) this.$bus.emit("fetchFiles");
 		},
-		async traverseFileTree(item, path, folders, depth) {
-			path = path || "";
-
+		async traverseFileTree(
+			item: FileSystemEntry,
+			path: string,
+			folders: Folders,
+			depth: number,
+		) {
 			// Root files are handled outside
 			if (item.isFile && depth > 0) {
 				folders[path].push(
-					await new Promise((resolve, reject) => item.file(resolve, reject)),
+					await new Promise<File>((resolve, reject) =>
+						(item as FileSystemFileEntry).file(resolve, reject),
+					),
 				);
 			} else if (item.isDirectory) {
 				const newPath = path ? `${path}/${item.name}` : item.name;
@@ -181,13 +195,13 @@ export default {
 				}
 
 				// Get folder contents
-				const dirReader = item.createReader();
+				const dirReader = (item as FileSystemDirectoryEntry).createReader();
 
 				// Browsers return the entries in batches (100 in Chromium), an empty
 				// one means the end
 				for (;;) {
-					const entries = await new Promise((resolve, reject) =>
-						dirReader.readEntries(resolve, reject),
+					const entries = await new Promise<FileSystemEntry[]>(
+						(resolve, reject) => dirReader.readEntries(resolve, reject),
 					);
 					if (entries.length === 0) break;
 					for (const entry of entries) {
@@ -196,8 +210,8 @@ export default {
 				}
 			}
 		},
-		async drop(event) {
-			if (!this.isHover) {
+		async drop(event: DragEvent) {
+			if (!this.isHover || !event.dataTransfer) {
 				return;
 			}
 
@@ -208,8 +222,8 @@ export default {
 			const rootFiles = [...event.dataTransfer.files];
 			const entries = [...event.dataTransfer.items]
 				.map((item) => item.webkitGetAsEntry())
-				.filter(Boolean);
-			const folders = {};
+				.filter((entry) => !!entry);
+			const folders: Folders = {};
 
 			try {
 				for (const entry of entries) {
@@ -218,7 +232,7 @@ export default {
 			} catch (e) {
 				this.q.notify({
 					type: "negative",
-					message: `Unable to read the dropped files: ${e.message}`,
+					message: `Unable to read the dropped files: ${messageOf(e)}`,
 				});
 				return;
 			}
@@ -232,13 +246,15 @@ export default {
 		},
 	},
 	mounted() {
+		this.mounted = true;
 		setOnIdle(this.onUploadsFinished);
 		this.$bus.on("openFilesUploader", this.openFilesUploader);
 		this.$bus.on("openFoldersUploader", this.openFoldersUploader);
 	},
 	beforeUnmount() {
-		this.$bus.off("openFilesUploader");
-		this.$bus.off("openFoldersUploader");
+		this.mounted = false;
+		this.$bus.off("openFilesUploader", this.openFilesUploader);
+		this.$bus.off("openFoldersUploader", this.openFoldersUploader);
 	},
 	setup() {
 		return {
@@ -246,7 +262,7 @@ export default {
 			q: feedback,
 		};
 	},
-};
+});
 </script>
 
 <style scoped>

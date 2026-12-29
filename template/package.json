@@ -8,7 +8,7 @@
 		"start": "wrangler dev"
 	},
 	"dependencies": {
-		"r2-explorer": "^1.2.0"
+		"r2-explorer": "^2.0.0-beta.0"
 	},
 	"devDependencies": {
 		"wrangler": "^4.127.1"

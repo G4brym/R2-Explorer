@@ -1,5 +1,6 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findShare } from "../../src/modules/shares";
 import { createTestApp, createTestRequest } from "./setup";
 
 const bucket = env.MY_TEST_BUCKET_1 as R2Bucket;
@@ -30,10 +31,10 @@ async function share(options: object) {
 }
 
 async function stored(id: string) {
-	const object = await bucket.get(`.r2-explorer/sharable-links/${id}.json`);
-	return (await object?.json()) as {
-		maxDownloads?: number;
-		currentDownloads: number;
+	const share = await findShare(env.DB, id);
+	return {
+		maxDownloads: share?.max_downloads,
+		currentDownloads: share?.downloads,
 	};
 }
 

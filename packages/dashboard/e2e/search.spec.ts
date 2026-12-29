@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, deleteObject, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, deleteObject, uploadFile } from "./helpers";
 
 test.describe("Search", () => {
 	test.beforeAll(async ({ request }) => {
@@ -22,7 +22,7 @@ test.describe("Search", () => {
 
 		// Type search prefix
 		const searchInput = page.locator(
-			'input[placeholder="Search by prefix..."]',
+			'input[placeholder="Search in this folder..."]',
 		);
 		await searchInput.fill("e2e-search-b");
 		await searchInput.press("Enter");
@@ -43,7 +43,7 @@ test.describe("Search", () => {
 
 		// Search for beta
 		const searchInput = page.locator(
-			'input[placeholder="Search by prefix..."]',
+			'input[placeholder="Search in this folder..."]',
 		);
 		await searchInput.fill("e2e-search-b");
 		await searchInput.press("Enter");

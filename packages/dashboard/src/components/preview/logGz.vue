@@ -1,22 +1,31 @@
 <template>
-  <template v-if="data">
+  <p v-if="damaged" class="empty">This file is damaged, or it isn't compressed.</p>
+  <template v-else-if="data">
     <pre v-for="(item, index) in data" :key="index" v-text="item"/>
   </template>
 </template>
 
-<script>
+<script lang="ts">
 import * as fflate from "fflate";
+import { type PropType, defineComponent } from "vue";
 
-export default {
-	props: ["filedata"],
+export default defineComponent({
+	props: {
+		filedata: { type: Object as PropType<ArrayBuffer>, required: true },
+	},
 	data: () => ({
-		data: null,
+		damaged: false,
+		data: null as string[] | null,
 	}),
 	mounted() {
 		const parsedData = new Uint8Array(this.filedata);
-		const decompressed = fflate.decompressSync(parsedData);
-
-		const origText = fflate.strFromU8(decompressed);
+		let origText = "";
+		try {
+			origText = fflate.strFromU8(fflate.decompressSync(parsedData));
+		} catch {
+			this.damaged = true;
+			return;
+		}
 
 		this.data = origText.split("\n").map((val) => {
 			try {
@@ -26,5 +35,5 @@ export default {
 			}
 		});
 	},
-};
+});
 </script>

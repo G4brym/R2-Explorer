@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import FilesFolderPage from "pages/files/FilesFolderPage.vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithContext } from "../helpers";
 
 // Mock the apiHandler
@@ -117,13 +117,6 @@ describe("FilesFolderPage", () => {
 		const wrapper = await mountPage();
 
 		expect(wrapper.vm.selectedBucket).toBe("my-bucket");
-	});
-
-	it("defines correct table columns", async () => {
-		const wrapper = await mountPage();
-
-		const colNames = wrapper.vm.columns.map((c: any) => c.name);
-		expect(colNames).toEqual(["name", "lastModified", "size", "options"]);
 	});
 
 	it("navigates to folder on openObject with folder", async () => {

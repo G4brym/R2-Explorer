@@ -5,20 +5,37 @@
   <UiAction v-else flat dense icon="archive" color="primary" label="Download ZIP" :disable="disabled" :loading="busy" @click="download" />
 </template>
 
-<script>
+<script lang="ts">
+import type { AxiosRequestConfig } from "axios";
 import { api } from "boot/axios";
-import { bytesToSize, encode, sleep } from "src/appUtils";
+import { bytesToSize, encode, messageOf, sleep, statusOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
+import type { Row, StoredObject } from "src/types";
 import { dedupePaths, entryPath, writeZip, zipName } from "src/zipStream";
 import { useMainStore } from "stores/main-store";
+import { type PropType, defineComponent } from "vue";
+
+type Entry = {
+	key: string;
+	path: string;
+	size: number;
+	modified: string | number;
+};
+type Sink = {
+	write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>;
+	close: () => Promise<void>;
+	abort: () => Promise<void>;
+};
+// Not in every browser, so TypeScript doesn't know it
+type SavePicker = (options: object) => Promise<FileSystemFileHandle>;
 
 const BLOB_PART_SIZE = 16 * 1024 * 1024;
 
 /** Fails instead of archiving a truncated or unexpected response. */
-function checkSize(stream, expected) {
+function checkSize(stream: ReadableStream<Uint8Array>, expected: number) {
 	let received = 0;
 	return stream.pipeThrough(
-		new TransformStream({
+		new TransformStream<Uint8Array, Uint8Array>({
 			transform(chunk, controller) {
 				received += chunk.length;
 				controller.enqueue(chunk);
@@ -34,12 +51,15 @@ function checkSize(stream, expected) {
 }
 
 /** GET with retries for network and server errors, until the headers arrive. */
-async function get(url, config) {
+async function get(
+	url: string,
+	config: AxiosRequestConfig & { signal: AbortSignal },
+) {
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return await api.get(url, config);
 		} catch (err) {
-			const status = err.response?.status;
+			const status = statusOf(err);
 			if (config.signal.aborted || attempt === 3 || (status && status < 500)) {
 				throw status ? new Error(`Server returned ${status}`) : err;
 			}
@@ -50,7 +70,7 @@ async function get(url, config) {
 }
 
 /** Streams straight to a file on disk picked by the user. */
-async function fileSink(handle) {
+async function fileSink(handle: FileSystemFileHandle): Promise<Sink> {
 	const writable = await handle.createWritable();
 	return {
 		write: (chunk) => writable.write(chunk),
@@ -63,9 +83,9 @@ async function fileSink(handle) {
  * Fallback: builds a Blob. Chunks are regularly folded into Blobs, which
  * browsers can move out of the JS heap.
  */
-function blobSink(name) {
-	let blobs = [];
-	let chunks = [];
+function blobSink(name: string): Sink {
+	let blobs: Blob[] = [];
+	let chunks: Uint8Array<ArrayBuffer>[] = [];
 	let pending = 0;
 	const fold = () => {
 		blobs.push(new Blob(chunks));
@@ -99,11 +119,11 @@ function blobSink(name) {
 	};
 }
 
-export default {
+export default defineComponent({
 	name: "DownloadZip",
 	props: {
 		bucket: { type: String, required: true },
-		rows: { type: Array, required: true },
+		rows: { type: Array as PropType<Row[]>, required: true },
 		menu: { type: Boolean, default: false },
 	},
 	data: () => ({
@@ -125,11 +145,14 @@ export default {
 			this.busy = true;
 
 			try {
-				let handle = null;
-				if (typeof window.showSaveFilePicker === "function") {
+				let handle: FileSystemFileHandle | null = null;
+				const { showSaveFilePicker } = window as unknown as {
+					showSaveFilePicker?: SavePicker;
+				};
+				if (typeof showSaveFilePicker === "function") {
 					try {
 						// Must be the first await: it requires the user's click
-						handle = await window.showSaveFilePicker({
+						handle = await showSaveFilePicker({
 							suggestedName: name,
 							types: [
 								{
@@ -139,7 +162,7 @@ export default {
 							],
 						});
 					} catch (err) {
-						if (err.name === "AbortError") return; // picker dismissed
+						if ((err as Error).name === "AbortError") return; // picker dismissed
 						// Blocked (e.g. inside an iframe): use the Blob fallback
 					}
 				}
@@ -148,7 +171,12 @@ export default {
 				this.busy = false;
 			}
 		},
-		run: async function (bucket, rows, name, handle) {
+		run: async function (
+			bucket: string,
+			rows: Row[],
+			name: string,
+			handle: FileSystemFileHandle | null,
+		) {
 			const controller = new AbortController();
 			const { signal } = controller;
 			const notify = this.q.notify({
@@ -157,13 +185,11 @@ export default {
 				actions: [
 					{
 						label: "Cancel",
-						color: "white",
-						noDismiss: true,
 						handler: () => controller.abort(),
 					},
 				],
 			});
-			const finish = (type, message, caption = "") =>
+			const finish = (type: string, message: string, caption = "") =>
 				notify({
 					type,
 					message,
@@ -173,7 +199,7 @@ export default {
 					actions: [],
 				});
 
-			let sink = null;
+			let sink: Sink | null = null;
 			try {
 				const { entries, hidden } = await this.listEntries(
 					bucket,
@@ -184,7 +210,8 @@ export default {
 					throw new Error("there are no files to download");
 				}
 
-				sink = handle ? await fileSink(handle) : blobSink(name);
+				const target = handle ? await fileSink(handle) : blobSink(name);
+				sink = target;
 				const total = entries.reduce((sum, entry) => sum + entry.size, 0);
 				let received = 0;
 				let lastUpdate = 0;
@@ -199,16 +226,16 @@ export default {
 								{ adapter: "fetch", responseType: "stream", signal },
 							);
 							// Compressed responses are decoded by the browser
-							return response.headers.get("content-encoding")
+							return response.headers["content-encoding"]
 								? response.data
 								: checkSize(response.data, entry.size);
 						} catch (err) {
-							throw new Error(`${entry.key}: ${err.message || err}`);
+							throw new Error(`${entry.key}: ${messageOf(err)}`);
 						}
 					},
 					async (chunk) => {
 						if (signal.aborted) throw new Error("Cancelled");
-						await sink.write(chunk);
+						await target.write(chunk);
 						received += chunk.length;
 						if (Date.now() - lastUpdate > 250) {
 							lastUpdate = Date.now();
@@ -220,7 +247,7 @@ export default {
 					},
 				);
 				if (signal.aborted) throw new Error("Cancelled");
-				await sink.close();
+				await target.close();
 				finish(
 					"positive",
 					`${name} downloaded`,
@@ -232,12 +259,16 @@ export default {
 				if (signal.aborted) {
 					finish("info", "ZIP download cancelled");
 				} else {
-					finish("negative", `ZIP download failed: ${err.message || err}`);
+					finish("negative", `ZIP download failed: ${messageOf(err)}`);
 				}
 			}
 		},
-		listEntries: async function (bucket, rows, signal) {
-			const entries = [];
+		listEntries: async function (
+			bucket: string,
+			rows: Row[],
+			signal: AbortSignal,
+		) {
+			const entries: Entry[] = [];
 			let hidden = 0;
 
 			for (const row of rows) {
@@ -251,9 +282,17 @@ export default {
 					continue;
 				}
 
-				let cursor = null;
+				let cursor: string | null = null;
 				do {
-					const { data } = await get(`/buckets/${bucket}`, {
+					const {
+						data,
+					}: {
+						data: {
+							objects: StoredObject[];
+							truncated: boolean;
+							cursor: string;
+						};
+					} = await get(`/buckets/${bucket}`, {
 						params: { prefix: encode(row.key), delimiter: "", cursor },
 						signal,
 					});
@@ -286,5 +325,5 @@ export default {
 			q: feedback,
 		};
 	},
-};
+});
 </script>

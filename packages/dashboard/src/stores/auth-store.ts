@@ -1,6 +1,7 @@
 import { api } from "boot/axios";
 import { setUploadUser } from "components/utils/uploadManager";
 import { defineStore } from "pinia";
+import { encode, messageOf, statusOf } from "src/appUtils";
 import { feedback } from "src/lib/feedback";
 import { useMainStore } from "stores/main-store";
 import type { Router } from "vue-router";
@@ -17,14 +18,18 @@ export const useAuthStore = defineStore("auth", {
 			router: Router,
 			form: { username: string; password: string; remind: boolean },
 		) {
-			const token = btoa(`${form.username}:${form.password}`);
+			const token = encode(`${form.username}:${form.password}`);
 			clearSession();
 			api.defaults.headers.common.Authorization = `Basic ${token}`;
 			try {
 				await useMainStore().loadServerConfigs(router, feedback);
-			} catch {
+			} catch (error) {
 				clearSession();
-				throw new Error("Invalid username or password");
+				throw new Error(
+					statusOf(error) === 401
+						? "Invalid username or password"
+						: `Unable to sign in: ${statusOf(error) ? messageOf(error) : "the server isn't available"}`,
+				);
 			}
 			const target = form.remind ? localStorage : sessionStorage;
 			target.setItem(SESSION_KEY, token);

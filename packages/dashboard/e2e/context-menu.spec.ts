@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { uploadFile, createFolder, deleteObject, BUCKET } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { BUCKET, createFolder, deleteObject, uploadFile } from "./helpers";
 
 test.describe("Context menu", () => {
 	test.beforeAll(async ({ request }) => {
@@ -49,7 +49,7 @@ test.describe("Context menu", () => {
 
 		// Should NOT have file-only items
 		await expect(menu.getByText("Download", { exact: true })).not.toBeVisible();
-		await expect(menu.getByText("Rename")).not.toBeVisible();
+		await expect(menu.getByText("Rename")).toBeVisible();
 		await expect(menu.getByText("Update Metadata")).not.toBeVisible();
 	});
 
