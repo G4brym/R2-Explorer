@@ -5,6 +5,7 @@ type Notice = {
 	type?: string;
 	timeout?: number;
 	spinner?: boolean;
+	/** The notice closes when one is chosen. */
 	actions?: { label: string; handler: () => void }[];
 };
 type Prompt = {
@@ -12,10 +13,16 @@ type Prompt = {
 	message: string;
 	prompt?: { model: string };
 	options?: { model: string; items: { label: string; value: string }[] };
+	/** Label of a checkbox, its value is the second argument of `onOk`. */
+	checkbox?: string;
 };
 export const notices = reactive(new Map<number, Notice>());
 export const question = shallowRef<
-	(Prompt & { id: number; finish: (value?: string) => void }) | null
+	| (Prompt & {
+			id: number;
+			finish: (value?: string, checked?: boolean) => void;
+	  })
+	| null
 >(null);
 let id = 0;
 function notify(initial: Notice) {
@@ -34,16 +41,16 @@ function notify(initial: Notice) {
 // Shown one at a time, in order
 const pending: NonNullable<typeof question.value>[] = [];
 function dialog(options: Prompt) {
-	let ok: (val: string) => void = () => {};
+	let ok: (val: string, checked: boolean) => void = () => {};
 	let dismiss: () => void = () => {};
 	const entry = {
 		...options,
 		id: ++id,
-		finish(value?: string) {
+		finish(value?: string, checked = false) {
 			if (pending[0] !== entry) return;
 			pending.shift();
 			question.value = pending[0] ?? null;
-			if (value !== undefined) ok(value);
+			if (value !== undefined) ok(value, checked);
 			dismiss();
 		},
 	};

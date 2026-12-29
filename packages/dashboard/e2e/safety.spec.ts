@@ -140,3 +140,94 @@ test("renamed files keep their links, notes link to each other", async ({
 	for (const name of ["First", "Second"])
 		await deleteObject(request, `Notes/${name}.md`);
 });
+
+test("renames and moves folders, and undoes it", async ({ page, request }) => {
+	await page.setExtraHTTPHeaders({ "x-test-bin": "on" });
+	for (const key of ["old/a.txt", "old/sub/b.txt", "place/x.txt"])
+		await uploadFile(request, key, key);
+	const status = async (key: string) =>
+		(await request.head(`/api/v2/buckets/${BUCKET}/objects/${key}`)).status();
+	const undo = page.getByRole("button", { name: "Undo" });
+	await page.goto(files);
+	await row(page, "old/").click({ button: "right" });
+	await page.getByRole("button", { name: "Rename" }).click();
+	await page.getByLabel("Folder name").fill("new");
+	await page.keyboard.press("Enter");
+	await expect(row(page, "new/")).toBeVisible();
+	expect(await status("new/sub/b.txt")).toBe(200);
+	expect(await status("old/a.txt")).toBe(404);
+	await undo.click();
+	await expect(row(page, "old/")).toBeVisible();
+	await expect(row(page, "new/")).toHaveCount(0);
+
+	await row(page, "old/").click({ button: "right" });
+	await page.getByRole("button", { name: "Move to…" }).click();
+	const dialog = page.getByRole("dialog");
+	await expect(
+		dialog.getByRole("button", { name: "old", exact: true }),
+	).toBeDisabled();
+	await dialog.getByRole("button", { name: "place" }).click();
+	await dialog.getByRole("button", { name: "Move here" }).click();
+	await expect(row(page, "old/")).toHaveCount(0);
+	await expect.poll(() => status("place/old/sub/b.txt")).toBe(200);
+
+	await row(page, "place/").click({ button: "right" });
+	await page.getByRole("button", { name: "Delete", exact: true }).click();
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Delete" })
+		.click();
+	await expect(row(page, "place/")).toHaveCount(0);
+	await undo.last().click();
+	await expect(row(page, "place/")).toBeVisible();
+	expect(await status("place/old/a.txt")).toBe(200);
+
+	// By part of the name, without the right case, inside other folders
+	await page.getByLabel("Search files", { exact: true }).fill("OL");
+	await page.keyboard.press("Enter");
+	await expect(row(page, "place/old/")).toBeVisible();
+	await page.getByLabel("Search files", { exact: true }).fill("b.TX");
+	await page.keyboard.press("Enter");
+	await expect(row(page, "place/old/sub/b.txt")).toBeVisible();
+	for (const key of [
+		"place/old/a.txt",
+		"place/old/sub/b.txt",
+		"place/x.txt",
+		"place/",
+		"place/old/",
+		"place/old/sub/",
+	])
+		await deleteObject(request, key);
+});
+
+test("one answer for all the conflicts, and arrows in the preview", async ({
+	page,
+	request,
+}) => {
+	const keys = ["m1.txt", "m2.txt", "m3.txt"];
+	for (const key of keys) {
+		await uploadFile(request, key, `new ${key}`);
+		await uploadFile(request, `into/${key}`, "old");
+	}
+	await page.goto(files);
+	await row(page, "m1.txt").dblclick();
+	await expect(page.locator(".sheet")).toContainText("new m1.txt");
+	await page.keyboard.press("ArrowRight");
+	await expect(page.locator(".sheet")).toContainText("new m2.txt");
+	await page.getByRole("button", { name: "Close" }).click();
+	await expect(page).toHaveURL(new RegExp(`${files}$`));
+
+	for (const key of keys) await page.getByLabel(`Select ${key}`).check();
+	await page.getByRole("toolbar").getByRole("button", { name: "Copy" }).click();
+	await page.getByRole("dialog").getByRole("button", { name: "into" }).click();
+	await page.getByRole("button", { name: "Copy here" }).click();
+	await page.getByLabel("Replace").check();
+	await page.getByLabel("Do this for all conflicts").check();
+	await page.getByRole("button", { name: "OK" }).click();
+	await expect(page.getByText("3 files copied")).toBeVisible();
+	for (const key of keys) {
+		expect(await read(request, `into/${key}`)).toBe(`new ${key}`);
+		await deleteObject(request, key);
+		await deleteObject(request, `into/${key}`);
+	}
+});

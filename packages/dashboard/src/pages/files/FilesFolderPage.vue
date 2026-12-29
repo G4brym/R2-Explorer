@@ -3,13 +3,13 @@
     <StorageView v-if="view==='storage'" :key="selectedBucket" :bucket="selectedBucket" :hidden="mainStore.showHiddenFiles" @open="openObject"/>
     <template v-else>
     <header class="page-title">
-      <div class="title-area"><nav class="breadcrumbs" aria-label="Breadcrumbs"><template v-for="(obj,i) in breadcrumbs" :key="obj.path"><ChevronRight v-if="i"/><button @click="breadcrumbsClick(obj)">{{obj.name}}</button></template></nav>
+      <div class="title-area"><nav class="breadcrumbs" aria-label="Breadcrumbs"><template v-for="(obj,i) in breadcrumbs" :key="obj.path"><ChevronRight v-if="i"/><button @click="breadcrumbsClick(obj)" @dragover.prevent @drop.prevent.stop="dropOnFolder($event,obj.path)">{{obj.name}}</button></template></nav>
         <h1>{{view==='recent'?'Recent':view==='favorites'?'Favorites':selectedFolder?breadcrumbs.at(-1)?.name:'All files'}}</h1></div>
       <div class="flex gap-2"><Button v-if="mainStore.isAdmin(selectedBucket)" variant="outline" aria-label="Manage Shares" @click="shares"><Link2/><span class="desktop-only">Manage Shares</span></Button>
         <Button v-if="mainStore.canWrite(selectedBucket,selectedFolder)" @click="$bus.emit('openFilesUploader')"><Upload/>Upload</Button></div>
     </header>
     <div class="tools">
-      <form class="search" @submit.prevent="handleSearch"><button aria-label="Search"><Search/></button><input ref="search" type="text" v-model="searchQuery" :placeholder="advanced?'Search anywhere...':view?'Filter files...':'Search by prefix...'" aria-label="Search files"/><button v-if="searchQuery" type="button" @click="clearSearch" aria-label="Clear search"><X/></button><kbd v-else>/</kbd></form>
+      <form class="search" @submit.prevent="handleSearch"><button aria-label="Search"><Search/></button><input ref="search" type="text" v-model="searchQuery" :placeholder="advanced?'Search anywhere...':view?'Filter files...':'Search in this folder...'" aria-label="Search files"/><button v-if="searchQuery" type="button" @click="clearSearch" aria-label="Clear search"><X/></button><kbd v-else>/</kbd></form>
       <button v-if="!view" class="icon-btn" aria-label="Search filters" :aria-pressed="advanced" @click="advanced=!advanced;clearSearch()"><SlidersHorizontal/></button>
       <div class="grow"/><button v-if="!grid" class="icon-btn" aria-label="Manage columns" @click="columnsOpen=true"><Columns3/></button>
       <div class="switcher"><button class="icon-btn" aria-label="List view" :aria-pressed="!grid" @click="grid&&toggleGrid()"><List/></button><button class="icon-btn" aria-label="Grid view" :aria-pressed="grid" @click="!grid&&toggleGrid()"><LayoutGrid/></button></div>
@@ -26,15 +26,15 @@
         <DownloadZip :bucket="selectedBucket" :rows="selection"/>
         <template v-if="selection.every(row=>mainStore.canWrite(selectedBucket,row.key))"><Button v-for="action in ['Copy','Move','Delete']" :key="action" :variant="action==='Delete'?'destructive':'ghost'" :disabled="working" @click="batch(action)">{{action}}</Button></template>
         <button class="icon-btn ml-auto" aria-label="Clear selection" @click="selection=[]"><X/></button></div>
-      <BrowserRows ref="table" :key="view" :recent="view==='recent'" :rows="displayRows" :bucket="selectedBucket" :selection="selection" :grid="grid" :loading="loading" :favorites="favorites" :modified="settings.modified" :size="settings.size" @open="openObject" @choose="chooseRow" @select="checkRow" @star="star" @menu="showMenu" @tile-key="tileKey" @all="selectAll" @move="moveDrop">
+      <BrowserRows ref="table" :key="view" :recent="view==='recent'" :rows="displayRows" :bucket="selectedBucket" :selection="selection" :grid="grid" :loading="loading&&!quiet" :favorites="favorites" :modified="settings.modified" :size="settings.size" @open="openObject" @choose="chooseRow" @select="checkRow" @star="star" @menu="showMenu" @tile-key="tileKey" @all="selectAll" @move="moveDrop">
         <div class="empty"><FolderOpen/><h2>{{view==='favorites'?'No favorites yet':view==='recent'?'No recent files':advanced||searchQuery?'No matches':'This folder is empty'}}</h2><p>{{view==='favorites'?'Star a file or folder to find it here.':view==='recent'?'Files you open appear here.':advanced||searchQuery?'Try a different query or check the next page.':mainStore.canWrite(selectedBucket,selectedFolder)?'Drag files here or use Upload.':''}}</p></div>
       </BrowserRows>
-      <div v-if="loadingMore" class="skeleton"/><div v-if="!loading" class="summary"><span>{{displayRows.length}} {{displayRows.length===1?'item':'items'}}</span><button v-if="hasMore&&!loadingMore" @click="loadMoreFiles">Load next page</button><span class="desktop-only">Double-click to open · Space to preview</span></div>
+      <div v-if="loadingMore" class="skeleton"/><div v-if="!loading||quiet" class="summary"><span>{{displayRows.length}} {{displayRows.length===1?'item':'items'}}</span><button v-if="hasMore&&!loadingMore" @click="loadMoreFiles">Load next page</button><span class="desktop-only">Double-click to open · Space to preview</span></div>
       </template>
     </drag-and-drop>
-    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" @keydown="menuKey" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="row=>options()?.deleteObject(row)" @renameObject="row=>options()?.renameObject(row)" @duplicateObject="row=>options()?.duplicateObject(row)" @updateMetadataObject="row=>options()?.updateMetadataObject(row)" @createShareLink="row=>shareFile()?.openCreateShare(row)"/></div></template></Teleport>
+    <Teleport to="body"><template v-if="menu"><div class="menu-shade" @click="menu=null" @contextmenu.prevent="menu=null"/><div class="menu context" ref="popup" @keydown="menuKey" :style="{left:menu.x+'px',top:menu.y+'px'}" @click="menu=null"><FileContextMenu :prop="menu" @openObject="openObject" @deleteObject="row=>options()?.deleteObject(row)" @renameObject="row=>options()?.renameObject(row)" @duplicateObject="row=>options()?.duplicateObject(row)" @updateMetadataObject="row=>options()?.updateMetadataObject(row)" @moveObject="row=>sendTo('Move',row)" @copyObject="row=>sendTo('Copy',row)" @createShareLink="row=>shareFile()?.openCreateShare(row)"/></div></template></Teleport>
     <UiModal v-model="columnsOpen" title="Columns"><div class="card p-5 space-y-4"><h2>Visible columns</h2><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.modified"/> Last Modified</label><label class="flex gap-2 items-center"><input type="checkbox" v-model="settings.size"/> Size</label><p class="muted">Drag a column divider to resize it on desktop.</p><Button data-dismiss>Done</Button></div></UiModal>
-    <file-preview ref="preview"/><file-options ref="options"/><share-file ref="shareFile"/>
+    <file-preview ref="preview" :siblings="siblings" @navigate="openObject"/><file-options ref="options"/><folder-picker ref="picker"/><share-file ref="shareFile"/>
   </div>
 </template>
 <script lang="ts">
@@ -43,6 +43,7 @@ import DownloadZip from "components/files/DownloadZip.vue";
 import FileOptions from "components/files/FileOptions.vue";
 
 import BrowserRows from "components/files/BrowserRows.vue";
+import FolderPicker from "components/files/FolderPicker.vue";
 import ShareFile from "components/files/ShareFile.vue";
 import StorageView from "components/files/StorageView.vue";
 import FilePreview from "components/preview/FilePreview.vue";
@@ -72,6 +73,7 @@ import {
 	decode,
 	encode,
 	folderOf,
+	folderRow,
 	mapFile,
 	messageOf,
 	statusOf,
@@ -107,6 +109,7 @@ export default defineComponent({
 		FolderOpen,
 		FileContextMenu,
 		FileOptions,
+		FolderPicker,
 		DragAndDrop,
 		FilePreview,
 		ShareFile,
@@ -123,6 +126,7 @@ export default defineComponent({
 		hasMore: true,
 		advanced: false,
 		generation: 0,
+		quiet: false,
 		filters: { recursive: true } as Filters,
 		criteria: null as object | null,
 		searchQuery: "",
@@ -131,6 +135,7 @@ export default defineComponent({
 		settings: readPreference("columns", { modified: true, size: true }),
 		favorites: [] as string[],
 		recent: [] as string[],
+		siblings: [] as Row[],
 		active: null as Row | null,
 		opener: null as HTMLElement | null,
 	}),
@@ -204,7 +209,7 @@ export default defineComponent({
 				columns: this.columnsDialog,
 				shares: this.shares,
 				toggleGrid: this.toggleGrid,
-				fetchFiles: this.resetAndFetchFiles,
+				fetchFiles: this.refresh,
 			});
 		},
 		// Not computed, refs change when the view does
@@ -213,6 +218,9 @@ export default defineComponent({
 		},
 		options() {
 			return this.$refs.options as InstanceType<typeof FileOptions> | undefined;
+		},
+		picker() {
+			return this.$refs.picker as InstanceType<typeof FolderPicker> | undefined;
 		},
 		shareFile() {
 			return this.$refs.shareFile as InstanceType<typeof ShareFile> | undefined;
@@ -370,7 +378,7 @@ export default defineComponent({
 			}
 			if (
 				event.key === "F2" &&
-				row?.type === "file" &&
+				row &&
 				this.mainStore.canWrite(this.selectedBucket, row.key)
 			) {
 				event.preventDefault();
@@ -436,91 +444,83 @@ export default defineComponent({
 			// Captured now, as the user can navigate while this runs
 			const bucket = this.selectedBucket;
 			const options = this.options();
-			if (!options) return;
 			const rows = [...this.selection];
-			const deleting = action === "Delete";
-			const answer =
-				destination ??
-				(await new Promise<string | null>((resolve) =>
+			if (!options || !rows.length) return;
+			const count = rows.length === 1 ? rows[0].name : `${rows.length} items`;
+			if (action === "Delete") {
+				const confirmed = await new Promise<boolean>((resolve) =>
 					this.q
 						.dialog({
-							title: `${action} ${rows.length} selected items?`,
-							message: deleting
-								? "Includes nested and hidden files."
-								: "Destination folder from bucket root (leave empty for root)",
-							...(deleting ? {} : { prompt: { model: "" } }),
+							title: `Delete ${count}?`,
+							message: "Includes nested and hidden files.",
 						})
-						.onOk((value) => resolve(value ?? ""))
-						.onDismiss(() => resolve(null)),
-				));
-			if (answer === null) return;
-			const path = deleting ? "" : answer.replace(/^\/+|\/+$/g, "");
-			// Only typed paths are normalized, `destination` is an exact folder key
-			const prefix = destination ?? (path ? `${path}/` : "");
-			if (
-				!deleting &&
-				rows.some((r) => r.type === "folder" && prefix.startsWith(r.key))
-			) {
-				this.q.notify({
-					type: "negative",
-					message: "Choose a destination outside the selected folders",
-				});
-				return;
+						.onOk(() => resolve(true))
+						.onDismiss(() => resolve(false)),
+				);
+				if (!confirmed) return;
 			}
+			const prefix =
+				action === "Delete"
+					? ""
+					: (destination ??
+						(await this.picker()?.choose({
+							bucket,
+							start: this.view ? "" : this.selectedFolder,
+							title: `${action} ${count}`,
+							action: `${action} here`,
+							blocked: rows
+								.filter((row) => row.type === "folder")
+								.map((row) => row.key),
+						})));
+			if (prefix === undefined || prefix === null) return;
 			this.working = true;
-			let done = 0;
-			let skipped = 0;
+			this.selection = [];
 			try {
-				for (const row of rows) {
-					const folder = row.type === "folder";
-					const objects: { key: string }[] = folder
-						? await apiHandler.listFolder(bucket, row.key)
-						: [row];
-					if (folder && deleting) objects.push(row);
-					const target =
-						prefix +
-						row.key.replace(/\/$/, "").split("/").pop() +
-						(folder ? "/" : "");
-					if (target === row.key && !deleting) {
-						skipped++;
-						continue;
-					}
-					if (folder && !deleting && target !== row.key)
-						await apiHandler.createFolder(target, bucket);
-					let complete = true;
-					for (const obj of objects) {
-						if (deleting) await apiHandler.deleteObject(obj.key, bucket);
-						else if (
-							!(await options.transferFile(
-								action === "Move"
-									? apiHandler.renameObject
-									: apiHandler.copyObject,
+				if (action === "Delete") {
+					const keys: string[] = [];
+					for (const row of rows) {
+						if (row.type === "folder")
+							for (const { key } of await apiHandler.listFolder(
 								bucket,
-								obj.key,
-								target + obj.key.slice(row.key.length),
+								row.key,
 							))
-						) {
-							skipped++;
-							complete = false;
-							continue;
-						}
-						done++;
+								keys.push(key);
+						keys.push(row.key);
 					}
-					if (folder && action === "Move" && complete && target !== row.key)
-						await apiHandler.deleteObject(row.key, bucket);
-				}
-				this.q.notify({
-					message: `${action}: ${done} processed, ${skipped} skipped`,
-				});
+					await options.deleteKeys(
+						bucket,
+						keys,
+						keys.length === 1 ? "File" : `${keys.length} items`,
+					);
+				} else
+					await options.transferRows(
+						bucket,
+						rows.map((row) => {
+							const name = row.key.replace(/\/$/, "").split("/").pop();
+							const end = row.type === "folder" ? "/" : "";
+							return { row, target: `${prefix}${name}${end}` };
+						}),
+						action as "Move" | "Copy",
+					);
 			} catch (error) {
 				this.q.notify({
 					type: "negative",
-					message: `${action} stopped after ${done}: ${messageOf(error)}`,
+					message: `${action} failed: ${messageOf(error)}`,
 				});
 			} finally {
 				this.working = false;
-				this.resetAndFetchFiles();
 			}
+		},
+		/** From the menu of one file. */
+		sendTo(action: string, row: Row) {
+			this.selection = [row];
+			this.batch(action);
+		},
+		dropOnFolder(event: DragEvent, path: string) {
+			const key = event.dataTransfer?.getData("application/x-explorer");
+			const row = this.rows.find((r) => r.key === key);
+			if (row && path !== this.selectedFolder)
+				this.moveDrop(row, { ...row, type: "folder", key: path });
 		},
 		chooseRow: function (
 			evt: Partial<MouseEvent> & { preventDefault(): void },
@@ -570,13 +570,23 @@ export default defineComponent({
 					...this.recent.filter((k) => k !== row.key),
 				].slice(0, 30);
 				this.saveMark({ key: row.key, opened: true });
+				const table = this.$refs.table as
+					| InstanceType<typeof BrowserRows>
+					| undefined;
+				this.siblings = (table?.sorted ?? []).filter((r) => r.type === "file");
 				this.preview()?.openFile(row);
 			}
 		},
-		resetAndFetchFiles: async function () {
+		/** After a change: the list, its selection and the scroll stay in place. */
+		async refresh() {
+			const keys = new Set(this.selection.map((row) => row.key));
+			await this.resetAndFetchFiles(true);
+			for (const row of this.selection) keys.add(row.key);
+			this.selection = this.rows.filter((row) => keys.has(row.key));
+		},
+		resetAndFetchFiles: async function (quiet = false) {
 			this.generation++;
-			this.active = null;
-			this.menu = null;
+			this.quiet = quiet;
 			const marks = this.readMarks();
 			this.loading = false;
 			this.loadingMore = false;
@@ -592,9 +602,13 @@ export default defineComponent({
 							: undefined,
 					}
 				: null;
-			this.selection = [];
-			this.anchor = null;
-			this.rows = [];
+			if (!quiet) {
+				this.anchor = null;
+				this.active = null;
+				this.menu = null;
+				this.selection = [];
+				this.rows = [];
+			}
 			this.cursor = null;
 			this.hasMore = true;
 			if (this.view === "storage") {
@@ -680,6 +694,10 @@ export default defineComponent({
 									this.mainStore.showHiddenFiles || !/(^|\/)\./.test(o.name),
 							),
 					};
+				} else if (this.searchQuery) {
+					const page = await this.searchPage(generation, more);
+					if (!page) return;
+					result = page;
 				} else
 					result = await apiHandler.fetchFilePage(
 						this.selectedBucket,
@@ -704,6 +722,62 @@ export default defineComponent({
 			} finally {
 				if (generation === this.generation) this[flag] = false;
 			}
+		},
+		/** Files and folders with this text in the name, also inside other folders. */
+		async searchPage(
+			generation: number,
+			more: boolean,
+		): Promise<Page | undefined> {
+			const bucket = this.selectedBucket;
+			const prefix = this.selectedFolder;
+			const term = this.searchQuery.toLowerCase();
+			const hidden = this.mainStore.showHiddenFiles;
+			const known = new Set(more ? this.rows.map((row) => row.key) : []);
+			const files: Row[] = [];
+			const add = (row: Row) => {
+				if (known.has(row.key) || (!hidden && /(^|\/)\./.test(row.name)))
+					return;
+				known.add(row.key);
+				files.push(row);
+			};
+			if (!more) {
+				// Names that start with it are quick to find, even in huge buckets
+				const first = await apiHandler.fetchFilePage(
+					bucket,
+					this.searchPrefix,
+					"/",
+					null,
+					prefix,
+				);
+				first.files.forEach(add);
+			}
+			let { cursor } = this;
+			for (let i = 0; i < 10; i++) {
+				const { data } = await api.get<
+					Omit<Page, "files"> & { objects: StoredObject[] }
+				>(`/buckets/${bucket}/search/files`, {
+					params: { prefix, q: term, recursive: true, cursor },
+				});
+				if (generation !== this.generation) return;
+				for (const object of data.objects) {
+					const parts = object.key.slice(prefix.length).split("/");
+					const name = parts.pop() ?? "";
+					parts.forEach((part, at) => {
+						if (part.toLowerCase().includes(term))
+							add(
+								folderRow(
+									`${prefix}${parts.slice(0, at + 1).join("/")}/`,
+									prefix,
+								),
+							);
+					});
+					if (name.toLowerCase().includes(term)) add(mapFile(object, prefix));
+				}
+				cursor = data.cursor ?? null;
+				if (!data.truncated || files.length >= 50)
+					return { files, truncated: data.truncated, cursor };
+			}
+			return { files, truncated: true, cursor };
 		},
 		loadMoreFiles() {
 			return this.fetchFiles(true);

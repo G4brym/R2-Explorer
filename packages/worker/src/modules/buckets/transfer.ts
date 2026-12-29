@@ -1,6 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { retentionDays } from "../../foundation/config";
-import { requireAdmin } from "../../foundation/permissions";
+import { admin, requireAdmin, requireKey } from "../../foundation/permissions";
 import type { AppContext } from "../../types";
 import { photoAdded, photoMoved, photosDeleted } from "../photos/index";
 
@@ -128,12 +128,12 @@ async function originalKey(bucket: R2Bucket, id: string) {
 }
 
 export async function trash(c: AppContext) {
-	requireAdmin(c, c.req.param("bucket") ?? "");
 	if (!c.get("config").recycleBin) return c.notFound();
 	const name = c.req.param("bucket") ?? "";
 	const bucket = c.env[name];
 	if (!bucket?.list) return c.notFound();
 	if (c.req.method === "GET") {
+		requireAdmin(c, name);
 		// Also works for people that didn't add the scheduled maintenance
 		if (!c.req.query("cursor") && !c.get("config").readonly)
 			await purgeTrash(c.env.DB, bucket, name, retentionDays(c.get("config")), {
@@ -162,7 +162,15 @@ export async function trash(c: AppContext) {
 			cursor: page.truncated ? page.cursor : null,
 		});
 	}
-	const { id, purge } = await c.req.json();
+	const { id, purge, empty } = await c.req.json();
+	if (purge || empty) requireAdmin(c, name);
+	if (empty === true) {
+		const page = await bucket.list({ prefix: trashPrefix });
+		const keys = page.objects.map((o) => o.key);
+		if (keys.length) await bucket.delete(keys);
+		await photosDeleted(c.env.DB, bucket, name, keys);
+		return c.json({ more: page.truncated });
+	}
 	if (
 		typeof id !== "string" ||
 		!/^[a-f0-9-]{36}\/.+/.test(id) ||
@@ -170,6 +178,8 @@ export async function trash(c: AppContext) {
 	)
 		return c.text("Invalid trash entry", 400);
 	const original = await originalKey(bucket, id);
+	// To undo their own changes, people need the id that deleting returned
+	if (!admin(c, name)) requireKey(c, name, original.key);
 	if (purge === true) {
 		await bucket.delete(trashPrefix + id);
 		await photosDeleted(c.env.DB, bucket, name, [trashPrefix + id]);

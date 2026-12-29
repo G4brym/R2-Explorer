@@ -18,6 +18,7 @@ import {
 } from "lucide-vue-next";
 import type { Emitter } from "mitt";
 import { apiHandler, bytesToSize } from "src/appUtils";
+import { restoreFiles } from "src/lib/bulk";
 import { feedback } from "src/lib/feedback";
 import {
 	type Photo,
@@ -440,9 +441,11 @@ function remove(list: Photo[]) {
 		})
 		.onOk(async () => {
 			working.value = true;
+			const trash: string[] = [];
 			try {
 				for (const photo of list) {
-					await apiHandler.deleteObject(photo.key, target);
+					const { data } = await apiHandler.deleteObject(photo.key, target);
+					if (data?.trash) trash.push(data.trash);
 					if (target !== bucket.value) continue;
 					const index = photos.value.findIndex((p) => p.id === photo.id);
 					// Keep the viewer open on the next one
@@ -456,6 +459,23 @@ function remove(list: Photo[]) {
 				problem(error, "Unable to delete");
 			} finally {
 				working.value = false;
+				if (trash.length)
+					feedback.notify({
+						message:
+							trash.length === 1
+								? "Photo deleted"
+								: `${trash.length} photos deleted`,
+						timeout: 10_000,
+						actions: [
+							{
+								label: "Undo",
+								handler: async () => {
+									await restoreFiles(target, trash);
+									bus?.emit("fetchFiles");
+								},
+							},
+						],
+					});
 				selection.value = new Set(selection.value);
 				Promise.all([loadLibrary(), loadAlbums()]).catch(() => {});
 			}

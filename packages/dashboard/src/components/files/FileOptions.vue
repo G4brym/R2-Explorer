@@ -21,7 +21,7 @@
     <form class="card" style="width: 460px;" @submit.prevent="renameConfirm">
       <section class="section row column" v-if="row">
         <UiIcon class="mb-4" icon="edit" color="orange" text-color="white" />
-        <UiField v-model="renameInput" label="File name" autofocus />
+        <UiField v-model="renameInput" :label="row.type==='folder'?'Folder name':'File name'" autofocus />
       </section>
 
       <footer class="actions" align="right">
@@ -72,11 +72,19 @@
 
 <script lang="ts">
 import { apiHandler, messageOf, statusOf } from "src/appUtils";
+import { pool, restoreFiles } from "src/lib/bulk";
 import { feedback } from "src/lib/feedback";
 import type { Row } from "src/types";
 import { defineComponent } from "vue";
 
 type Pair = { key: string; value: unknown };
+/** Shared by all the files of one action. */
+type Rules = {
+	all?: string;
+	/** Undoing can't bring back what was replaced. */
+	replaced?: boolean;
+	asking?: Promise<unknown>;
+};
 type Transfer = (
 	bucket: string,
 	key: string,
@@ -131,7 +139,7 @@ export default defineComponent({
 			this.bucket = this.selectedBucket;
 			this.row = row;
 			// `name` can be a path in search results, favorites and recent files
-			this.renameInput = row.key.split("/").pop() ?? "";
+			this.renameInput = row.key.replace(/\/$/, "").split("/").pop() ?? "";
 		},
 		updateMetadataObject: async function (row: Row) {
 			this.reset();
@@ -251,24 +259,27 @@ export default defineComponent({
 
 			this.$bus.emit("fetchFiles");
 		},
+		/** Returns the final name, or false when it wasn't copied. */
 		async transferFile(
 			action: Transfer,
 			bucket: string,
 			key: string,
 			destination: string,
-		) {
+			rules: Rules = {},
+		): Promise<string | false> {
 			let target = destination;
 			if (key === target) return false;
 			let replace = false;
+			let keep = false;
 			for (;;) {
 				try {
 					await action(bucket, key, target, replace);
-					return true;
+					if (replace) rules.replaced = true;
+					return target;
 				} catch (error) {
 					if (
 						statusOf(error) !== 409 ||
-						(error as { response?: { data?: unknown } }).response?.data !==
-							"Destination already exists"
+						messageOf(error) !== "Destination already exists"
 					) {
 						this.q.notify({
 							type: "negative",
@@ -276,57 +287,173 @@ export default defineComponent({
 						});
 						return false;
 					}
-					const choice = await new Promise<string>((resolve) =>
-						this.q
-							.dialog({
-								title: "Name conflict",
-								message: `${target} already exists`,
-								options: {
-									model: "skip",
-									items: [
-										{ label: "Skip", value: "skip" },
-										{ label: "Keep both", value: "keep" },
-										{ label: "Replace", value: "replace" },
-									],
-								},
-							})
-							.onOk((value) => resolve(value))
-							.onDismiss(() => resolve("skip")),
-					);
+					const choice: string = keep
+						? "keep"
+						: await this.askConflict(target, rules);
 					if (choice === "skip") return false;
 					replace = choice === "replace";
-					if (!replace) target = this.generateCopyName(target, false);
+					keep = !replace;
+					if (keep) target = this.generateCopyName(target, false);
 				}
 			}
 		},
-		renameConfirm: async function () {
-			if (this.renameInput.replace(/^\/+/, "").length === 0) {
-				return;
-			}
-
-			const { request, row } = this;
-			if (!row) return;
-			this.loading = true;
-			const renamed = await this.transferFile(
-				apiHandler.renameObject,
-				this.bucket,
-				row.key,
-				row.key
-					.split("/")
-					.slice(0, -1)
-					.concat(this.renameInput.replace(/^\/+/, ""))
-					.join("/"),
+		/** One question at a time, the answer can be for all the files. */
+		async askConflict(target: string, rules: Rules): Promise<string> {
+			while (rules.asking) await rules.asking;
+			if (rules.all) return rules.all;
+			const answer = new Promise<string>((resolve) =>
+				this.q
+					.dialog({
+						title: "Name conflict",
+						message: `${target} already exists`,
+						options: {
+							model: "skip",
+							items: [
+								{ label: "Skip", value: "skip" },
+								{ label: "Keep both", value: "keep" },
+								{ label: "Replace", value: "replace" },
+							],
+						},
+						checkbox: "Do this for all conflicts",
+					})
+					.onOk((value, all) => {
+						if (all) rules.all = value;
+						resolve(value);
+					})
+					.onDismiss(() => resolve("skip")),
 			);
-
-			this.$bus.emit("fetchFiles");
-			// Closed or opened for something else in the meantime
-			if (request === this.request) this.reset();
-			if (!renamed) return;
-			this.q.notify({
-				spinner: false, // we reset the spinner setting so the icon can be displayed
-				message: "File renamed!",
-				timeout: 2500, // we will timeout it in 2.5s
+			rules.asking = answer;
+			try {
+				return await answer;
+			} finally {
+				rules.asking = undefined;
+			}
+		},
+		/** Moves or copies files and folders, and offers to undo it. */
+		async transferRows(
+			bucket: string,
+			jobs: { row: Row; target: string }[],
+			action: "Move" | "Copy",
+			doneMessage?: string,
+		) {
+			const verb = action === "Move" ? "Moving" : "Copying";
+			const run =
+				action === "Move" ? apiHandler.renameObject : apiHandler.copyObject;
+			const rules: Rules = {};
+			const moved: { from: string; to: string }[] = [];
+			const folders: { from: string; to: string }[] = [];
+			let done = 0;
+			let skipped = 0;
+			const notif = this.q.notify({
+				spinner: true,
+				message: `${verb}…`,
+				timeout: 0,
 			});
+			try {
+				for (const { row, target } of jobs) {
+					if (target === row.key) {
+						skipped++;
+						continue;
+					}
+					const folder = row.type === "folder";
+					const files = folder
+						? await apiHandler.listFolder(bucket, row.key)
+						: [{ key: row.key }];
+					let merged = false;
+					if (folder) {
+						const { data } = await apiHandler.listObjects(bucket, target);
+						merged = !!(data.objects?.length || data.delimitedPrefixes?.length);
+						await apiHandler.createFolder(target, bucket);
+					}
+					let complete = true;
+					await pool(files, async ({ key }) => {
+						const to = target + key.slice(row.key.length);
+						// Subfolders have nothing to replace
+						const result = key.endsWith("/")
+							? (await run(bucket, key, to, true)) && to
+							: await this.transferFile(run, bucket, key, to, rules);
+						if (!result) {
+							skipped++;
+							complete = false;
+							return;
+						}
+						moved.push({ from: key, to: result });
+						done++;
+						notif({ caption: `${done} of ${files.length}` });
+					});
+					if (folder && action === "Move" && complete) {
+						await apiHandler.renameObject(bucket, row.key, target);
+						// The other files of that folder stay there
+						if (!merged) folders.push({ from: row.key, to: target });
+						else rules.replaced = true;
+					}
+				}
+			} catch (error) {
+				notif({
+					type: "negative",
+					spinner: false,
+					caption: "",
+					message: `${verb} stopped after ${done}: ${messageOf(error)}`,
+					timeout: 8000,
+				});
+				return;
+			} finally {
+				this.$bus.emit("fetchFiles");
+			}
+			const past = action === "Move" ? "moved" : "copied";
+			const undo = action === "Move" && moved.length && !rules.replaced;
+			notif({
+				spinner: false,
+				caption: skipped ? `${skipped} skipped` : "",
+				message:
+					(done && doneMessage) ||
+					`${done} ${done === 1 ? "file" : "files"} ${past}`,
+				timeout: undo ? 10_000 : 3500,
+				actions: undo
+					? [
+							{
+								label: "Undo",
+								handler: () => this.undoMove(bucket, moved, folders),
+							},
+						]
+					: undefined,
+			});
+		},
+		async undoMove(
+			bucket: string,
+			files: { from: string; to: string }[],
+			folders: { from: string; to: string }[],
+		) {
+			const back = ({ from, to }: { from: string; to: string }) =>
+				apiHandler.renameObject(bucket, to, from);
+			try {
+				await pool(files, back);
+				for (const folder of folders) await back(folder);
+				this.q.notify({ message: "Undone" });
+			} catch (error) {
+				this.q.notify({
+					type: "negative",
+					message: `Could not undo everything: ${messageOf(error)}`,
+				});
+			}
+			this.$bus.emit("fetchFiles");
+		},
+		renameConfirm: async function () {
+			const name = this.renameInput.replace(/^\/+|\/+$/g, "");
+			const { row, bucket } = this;
+			if (!name || !row) return;
+			const folder = row.type === "folder";
+			const parent = row.key.slice(
+				0,
+				row.key.replace(/\/$/, "").lastIndexOf("/") + 1,
+			);
+			this.reset();
+			await this.transferRows(
+				bucket,
+				[{ row, target: `${parent}${name}${folder ? "/" : ""}` }],
+				"Move",
+				folder ? "Folder renamed!" : "File renamed!",
+			);
 		},
 		updateConfirm: async function () {
 			const { request, row } = this;
@@ -369,32 +496,57 @@ export default defineComponent({
 				row.key,
 			];
 			this.reset();
-
+			await this.deleteKeys(bucket, keys, folder ? "Folder" : "File");
+		},
+		/** Files first and then their folder, which is the last one. */
+		async deleteKeys(bucket: string, keys: string[], what: string) {
+			const trash: string[] = [];
+			let done = 0;
 			const notif = this.q.notify({
 				spinner: true,
-				message: folder ? "Deleting files..." : "Deleting file...",
-				caption: folder ? "0%" : "",
+				message: "Deleting…",
 				timeout: 0,
 			});
+			const remove = async (key: string) => {
+				const { data } = await apiHandler.deleteObject(key, bucket);
+				if (data?.trash) trash.push(data.trash);
+				done++;
+				if (keys.length > 1) notif({ caption: `${done} of ${keys.length}` });
+			};
+			const undo = () =>
+				trash.length
+					? [
+							{
+								label: "Undo",
+								handler: async () => {
+									await restoreFiles(bucket, trash);
+									this.$bus.emit("fetchFiles");
+								},
+							},
+						]
+					: undefined;
 			try {
-				for (const [i, key] of keys.entries()) {
-					await apiHandler.deleteObject(key, bucket);
-					if (folder)
-						notif({ caption: `${Math.floor((i * 100) / keys.length)}%` });
-				}
+				await pool(
+					keys.filter((key) => !key.endsWith("/")),
+					remove,
+				);
+				for (const key of keys.filter((key) => key.endsWith("/")).reverse())
+					await remove(key);
 				notif({
 					spinner: false,
-					caption: folder ? "100%" : "",
-					message: folder ? "Folder deleted!" : "File deleted!",
-					timeout: 2500,
+					caption: "",
+					message: `${what} deleted!`,
+					timeout: trash.length ? 10_000 : 2500,
+					actions: undo(),
 				});
 			} catch (error) {
 				notif({
 					type: "negative",
 					spinner: false,
 					caption: "",
-					message: `Could not delete ${row.name}: ${messageOf(error)}`,
-					timeout: 5000,
+					message: `Deleting stopped after ${done}: ${messageOf(error)}`,
+					timeout: 10_000,
+					actions: undo(),
 				});
 			}
 			this.$bus.emit("fetchFiles");

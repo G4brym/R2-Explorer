@@ -20,6 +20,7 @@ import {
 	messageOf,
 	timeSince,
 } from "src/appUtils";
+import { restoreFiles } from "src/lib/bulk";
 import { feedback } from "src/lib/feedback";
 import { isNotePath, renderNote, resolvePath } from "src/lib/markdown";
 import { loadOriginal } from "src/lib/photos";
@@ -372,8 +373,27 @@ function remove() {
 			await saving;
 			await renaming;
 			try {
-				await apiHandler.deleteObject(note.key, note.bucket);
+				const { data } = await apiHandler.deleteObject(note.key, note.bucket);
 				note.saved = text.value;
+				const { bucket: name, key } = note;
+				const trash = data?.trash;
+				feedback.notify({
+					message: "Note deleted",
+					timeout: 10_000,
+					actions: trash
+						? [
+								{
+									label: "Undo",
+									handler: async () => {
+										await restoreFiles(name, [trash]);
+										bus?.emit("fetchFiles");
+										if (bucket.value === name && !noteKey.value && !closed)
+											go(key);
+									},
+								},
+							]
+						: undefined,
+				});
 				await go("");
 				await loadNotes();
 			} catch {

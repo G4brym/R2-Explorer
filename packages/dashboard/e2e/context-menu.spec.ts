@@ -49,7 +49,7 @@ test.describe("Context menu", () => {
 
 		// Should NOT have file-only items
 		await expect(menu.getByText("Download", { exact: true })).not.toBeVisible();
-		await expect(menu.getByText("Rename")).not.toBeVisible();
+		await expect(menu.getByText("Rename")).toBeVisible();
 		await expect(menu.getByText("Update Metadata")).not.toBeVisible();
 	});
 

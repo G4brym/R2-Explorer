@@ -51,6 +51,21 @@ export function mapFile(obj: StoredObject, prefix: string): Row {
 	};
 }
 
+export function folderRow(key: string, prefix: string): Row {
+	return {
+		name: key.slice(prefix.length),
+		hash: encode(key),
+		key,
+		lastModified: "--",
+		timestamp: 0,
+		size: "--",
+		sizeRaw: 0,
+		type: "folder",
+		icon: "folder",
+		color: "orange",
+	};
+}
+
 export function sleep(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -165,7 +180,7 @@ export const apiHandler = {
 		});
 	},
 	deleteObject: (key: string, bucket: string) => {
-		return api.post(`/buckets/${bucket}/delete`, {
+		return api.post<{ trash?: string }>(`/buckets/${bucket}/delete`, {
 			key: encode(key),
 		});
 	},
@@ -379,20 +394,7 @@ export const apiHandler = {
 
 		if (response.data.delimitedPrefixes) {
 			const folders = response.data.delimitedPrefixes
-				.map(
-					(obj): Row => ({
-						name: obj.replace(namePrefix, ""),
-						hash: encode(obj),
-						key: obj,
-						lastModified: "--",
-						timestamp: 0,
-						size: "--",
-						sizeRaw: 0,
-						type: "folder",
-						icon: "folder",
-						color: "orange",
-					}),
-				)
+				.map((key) => folderRow(key, namePrefix))
 				.filter((obj) => {
 					// Remove hidden files
 					return !(

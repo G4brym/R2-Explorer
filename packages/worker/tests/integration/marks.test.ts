@@ -7,11 +7,15 @@ const bucket = env.MY_TEST_BUCKET_1 as R2Bucket;
 const config: R2ExplorerConfig = {
 	readonly: false,
 	auth: {
-		users: ["ana", "rui"].map((username) => ({ username, password: "x" })),
+		users: ["ana", "rui", "eva"].map((username) => ({
+			username,
+			password: "x",
+		})),
 	},
 	permissions: [
 		{ bucket: "MY_TEST_BUCKET_1", role: "admin", user: "ana" },
 		{ bucket: "MY_TEST_BUCKET_1", role: "reader", user: "rui", prefix: "p/" },
+		{ bucket: "MY_TEST_BUCKET_1", role: "editor", user: "eva", prefix: "p/" },
 	],
 };
 const call = (
@@ -89,4 +93,31 @@ it("answers 404 when an app is turned off", async () => {
 		await response.text();
 	}
 	expect((await call("ana", "/ã")).status).toBe(400);
+});
+
+it("lets editors undo what they delete, and only administrators empty the bin", async () => {
+	await bucket.put("p/a", "a");
+	await bucket.put("q", "q");
+	const remove = async (user: string, key: string) =>
+		(
+			await (
+				await call(user, "/delete", "POST", { key: btoa(key) })
+			).json<{ trash: string }>()
+		).trash;
+	const trash = async (user: string, body: unknown) => {
+		const response = await call(user, "/trash", "POST", body);
+		await response.text();
+		return response.status;
+	};
+	const [mine, other] = [await remove("eva", "p/a"), await remove("ana", "q")];
+	expect(await trash("eva", { id: other })).toBe(403);
+	expect(await trash("eva", { id: mine, purge: true })).toBe(403);
+	expect(await trash("eva", { empty: true })).toBe(403);
+	expect(await trash("rui", { id: mine })).toBe(403);
+	expect(await trash("eva", { id: mine })).toBe(200);
+	expect(await (await bucket.get("p/a"))?.text()).toBe("a");
+	expect(await trash("ana", { empty: true })).toBe(200);
+	expect(
+		(await bucket.list({ prefix: ".r2-explorer/trash/" })).objects,
+	).toEqual([]);
 });

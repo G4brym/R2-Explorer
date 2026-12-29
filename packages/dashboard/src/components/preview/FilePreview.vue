@@ -16,6 +16,7 @@
         </template>
         <template v-else>
           <UiAction v-if="editable && mainStore.canWrite(selectedBucket,file?.key)" icon="edit" label="Edit" size="md" class="ml-4" color="orange" dense @click="enableEdit" />
+          <template v-if="siblings.length>1&&at>=0"><button class="icon-btn ml-2" aria-label="Previous file" :disabled="!at" @click="step(-1)"><ChevronLeft/></button><button class="icon-btn" aria-label="Next file" :disabled="at===siblings.length-1" @click="step(1)"><ChevronRight/></button></template>
           <UiAction v-if="file" icon="download" aria-label="Download" size="md" class="ml-2" round @click="download" />
         </template>
 
@@ -120,8 +121,9 @@
 
 <script lang="ts">
 import EmailViewer from "components/preview/EmailViewer.vue";
+import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { Row } from "src/types";
-import { defineAsyncComponent, defineComponent } from "vue";
+import { type PropType, defineAsyncComponent, defineComponent } from "vue";
 const PdfViewer = defineAsyncComponent(() => import("./PdfViewer.vue"));
 import LogGz from "components/preview/logGz.vue";
 import DOMPurify from "dompurify";
@@ -133,7 +135,13 @@ import { keepLineEndings, parseCsv, readText } from "src/lib/text";
 import { useMainStore } from "stores/main-store";
 
 export default defineComponent({
+	props: {
+		siblings: { type: Array as PropType<Row[]>, default: () => [] },
+	},
+	emits: ["navigate"],
 	components: {
+		ChevronLeft,
+		ChevronRight,
 		LogGz,
 		PdfViewer,
 		EmailViewer,
@@ -256,7 +264,9 @@ export default defineComponent({
 			this.filename = file.name;
 			this.file = file;
 			this.open = true;
-			await this.$router.push({
+			// Closing goes back to the folder, not to every file seen before
+			const change = this.$route.params.file ? "replace" : "push";
+			await this.$router[change]({
 				name: "files-file",
 				query: this.$route.query,
 				params: {
@@ -317,6 +327,19 @@ export default defineComponent({
 					"",
 				);
 			}
+		},
+		step(direction: number) {
+			const next = this.siblings[this.at + direction];
+			if (next && !this.editMode) this.$emit("navigate", next);
+		},
+		onKey(event: KeyboardEvent) {
+			const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+			if (
+				step &&
+				this.open &&
+				!(event.target as HTMLElement).closest("input,textarea,audio,video")
+			)
+				this.step(step);
 		},
 		async download() {
 			if (!this.file) return;
@@ -518,16 +541,21 @@ export default defineComponent({
 	mounted() {
 		this.stopGuard = this.$router.beforeEach(() => this.confirmDiscard());
 		window.addEventListener("beforeunload", this.beforeUnload);
+		window.addEventListener("keydown", this.onKey);
 	},
 	beforeUnmount() {
 		this.stopGuard();
 		window.removeEventListener("beforeunload", this.beforeUnload);
+		window.removeEventListener("keydown", this.onKey);
 	},
 	computed: {
 		rows(): string[][] {
 			return this.type === "csv"
 				? parseCsv(this.fileData ?? "", this.maxRows + 1)
 				: [];
+		},
+		at(): number {
+			return this.siblings.findIndex(({ key }) => key === this.file?.key);
 		},
 		dirty(): boolean {
 			return this.editMode && this.fileDataEdited !== (this.fileData ?? "");

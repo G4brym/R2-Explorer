@@ -7,9 +7,11 @@
     <button class="list-item" data-dismiss @click="downloadObject" v-if="prop.row.type === 'file'">
       <span>Download</span>
     </button>
-    <button class="list-item" data-dismiss @click="renameObject" v-if="writable && prop.row.type === 'file'">
+    <button class="list-item" data-dismiss @click="renameObject" v-if="writable">
       <span>Rename</span>
     </button>
+    <button class="list-item" data-dismiss @click="$emit('moveObject', prop.row)" v-if="writable"><span>Move to…</span></button>
+    <button class="list-item" data-dismiss @click="$emit('copyObject', prop.row)" v-if="writable"><span>Copy to…</span></button>
     <button class="list-item" data-dismiss v-if="writable" @click="duplicateObject">
       <span>Duplicate</span>
     </button>
@@ -62,6 +64,8 @@ export default defineComponent({
 	},
 	emits: [
 		"renameObject",
+		"moveObject",
+		"copyObject",
 		"duplicateObject",
 		"updateMetadataObject",
 		"openObject",

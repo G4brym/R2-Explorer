@@ -12,8 +12,16 @@ test("range selection, copy, move and delete", async ({ page, request }) => {
 			await table.getByText(files[2]).click({ modifiers: ["Shift"] });
 			await expect(toolbar).toContainText("3 selected");
 			await toolbar.getByRole("button", { name: action, exact: true }).click();
-			if (action !== "Delete") await page.locator(".dialog input").fill(action);
-			await page.getByRole("button", { name: "OK" }).click();
+			if (action === "Delete")
+				await page.getByRole("button", { name: "OK" }).click();
+			else {
+				const dialog = page.getByRole("dialog");
+				await dialog.getByRole("button", { name: "New folder" }).click();
+				await dialog.getByLabel("Folder name").fill(action);
+				await dialog.getByRole("button", { name: "Create" }).click();
+				await expect(dialog.getByText("No folders here")).toBeVisible();
+				await dialog.getByRole("button", { name: `${action} here` }).click();
+			}
 			await expect(toolbar).toHaveCount(0);
 			if (action === "Move") await table.getByText("Move/").dblclick();
 		}
@@ -26,7 +34,8 @@ test("range selection, copy, move and delete", async ({ page, request }) => {
 			).toBe(key);
 	} finally {
 		for (const prefix of ["", "Copy/", "Move/"])
-			for (const key of files) await deleteObject(request, prefix + key);
+			for (const key of ["", ...files])
+				if (prefix + key) await deleteObject(request, prefix + key);
 	}
 });
 

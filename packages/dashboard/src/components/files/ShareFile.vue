@@ -16,8 +16,9 @@
           label="Expires in (hours, 0 = never)"
           :hint="editing?'Blank keeps current expiry; 0 removes it':'Leave as 0 for permanent link'"
           min="0"
-          class="mb-4"
+          class="mb-2"
         />
+        <div class="flex gap-2 mb-4"><button v-for="(hours,label) in {'1 day':24,'7 days':168,'30 days':720,Never:0}" :key="label" type="button" class="chip" :aria-pressed="expiresInHours===hours" @click="expiresInHours=hours">{{label}}</button></div>
 
         <UiField
           v-model="password"
