@@ -1,5 +1,5 @@
 <template>
-  <button @click="load()"><Trash2/>Recycle bin</button>
+  <button @click="show"><Trash2/>Recycle bin</button>
   <UiModal v-model="open" title="Recycle bin"><article class="card" style="width:640px;max-width:95vw">
     <section class="section"><h2>Recycle bin</h2><p class="muted">Files are deleted forever after {{days}} days.</p></section>
     <p v-if="!items.length" class="section muted">The recycle bin is empty</p>
@@ -42,7 +42,7 @@ async function load(next?: string) {
 		items.value = next ? [...items.value, ...data.items] : data.items;
 		if (!next) selected.value = [];
 		cursor.value = data.cursor;
-		open.value = true;
+		return true;
 	} catch (error) {
 		q.notify({
 			type: "negative",
@@ -51,6 +51,9 @@ async function load(next?: string) {
 	} finally {
 		busy.value = false;
 	}
+}
+async function show() {
+	open.value = !!(await load());
 }
 function empty() {
 	q.dialog({

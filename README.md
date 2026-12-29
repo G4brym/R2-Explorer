@@ -136,7 +136,7 @@ Select the filter icon to search partial paths by extension, size in bytes and l
 
 ### Sharing files and folders
 
-Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links accept a password form; protected folder downloads require re-entry. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private.
+Use **Create Share Link** on a file or folder. A folder link includes future files and hidden children. Each downloaded file counts toward the limit, not page views. Use **Manage Shares** to edit expiration, password or limits without changing the URL. Totals reflect loaded pages. Protected links ask for the password once. Keep `run_worker_first = ["/api/*", "/share/*"]` in the assets configuration. If links return 404 on an older deployment, verify both routes go to the Worker. Keep the bucket private.
 
 ### Bucket and prefix permissions
 

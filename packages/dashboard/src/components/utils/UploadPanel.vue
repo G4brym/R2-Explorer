@@ -3,13 +3,13 @@
     <section class="section py-2 text-subtitle2">
       <button class="flex items-center justify-between w-full" :aria-expanded="!collapsed" @click="collapsed=!collapsed">Uploads ({{ uploads.items.length }}) <span>{{collapsed?"Expand":"Minimize"}}</span></button>
     </section>
-    <div v-if="conflicts.length > 1" v-show="!collapsed" class="conflicts"><span>{{conflicts.length}} names in use</span><Button variant="outline" @click="solve(conflicts,'replace')">Replace all</Button><Button variant="outline" @click="solve(conflicts,'keep')">Keep all</Button><Button variant="ghost" @click="conflicts.forEach(cancel)">Skip all</Button></div>
+    <div v-if="conflicts.length > 1" v-show="!collapsed" class="conflicts"><span class="w-full">{{conflicts.length}} names are already in use</span><Button variant="outline" @click="solve(conflicts,'replace')">Replace all</Button><Button variant="outline" @click="solve(conflicts,'keep')">Keep all</Button><Button variant="ghost" @click="conflicts.forEach(cancel)">Skip all</Button></div>
     <hr />
     <div v-show="!collapsed" separator class="items upload-list">
       <div class="list-item" v-for="item in uploads.items" :key="item.id" data-testid="upload-item">
         <span>
           <span class="item-label ellipsis" :title="`${item.bucket}/${item.key}`">{{ item.name }}</span>
-          <progress max="1"
+          <progress v-if="item.status!=='conflict'" max="1"
             :value="progress(item)"
             :color="item.status === 'error' ? 'negative' : 'primary'"
             :aria-label="`Upload progress of ${item.name}`"

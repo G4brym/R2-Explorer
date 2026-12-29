@@ -4,6 +4,9 @@ Write notes in Markdown. Each note is a normal `.md` file in the `Notes/` folder
 with other tools.
 
 - Notes are saved automatically. Use `Ctrl+S` to save immediately.
+- Use the toolbar, `Ctrl+B`, `Ctrl+I` and `Ctrl+K` to format the text. Enter continues a list.
+- Complete tasks in the preview, without editing the text.
+- Link to another note with `[text](Other%20note.md)`.
 - Write `#tags` anywhere in the text to organize notes.
 - Paste an image to add it. It's saved in an `attachments` folder next to the note.
 - If the note was changed somewhere else, you can keep both versions.

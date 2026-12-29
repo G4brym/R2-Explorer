@@ -884,8 +884,11 @@
 }
 .notices {
 	position: fixed;
-	right: 18px;
+	left: 50%;
 	bottom: 18px;
+	transform: translateX(-50%);
+	width: max-content;
+	justify-items: center;
 	z-index: 110;
 	max-width: calc(100vw - 36px);
 	display: grid;
@@ -1319,4 +1322,18 @@ svg.lucide:not(.file-icon) {
 	background: var(--tint);
 	border-color: transparent;
 	color: var(--accent);
+}
+.notice .action {
+	color: var(--accent);
+	font-weight: 640;
+}
+.notice .action:hover {
+	text-decoration: underline;
+}
+@media (max-width: 799px) {
+	/* The bottom has the navigation, the uploads and the buttons of the dialogs */
+	.notices {
+		top: 12px;
+		bottom: auto;
+	}
 }

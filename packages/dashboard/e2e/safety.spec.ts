@@ -231,3 +231,58 @@ test("one answer for all the conflicts, and arrows in the preview", async ({
 		await deleteObject(request, `into/${key}`);
 	}
 });
+
+test("finds files, folders and notes from anywhere", async ({
+	page,
+	request,
+}) => {
+	await uploadFile(request, "deep/Zebra plans/one.txt", "1");
+	await uploadFile(request, "Notes/Groceries.md", "buy a zebra");
+	await page.goto(`/${BUCKET}/photos`);
+	await expect(page.getByRole("heading", { name: "Photos" })).toBeVisible();
+	await page.keyboard.press("Control+k");
+	const search = page.getByLabel("Find a command");
+	await search.fill("zebra");
+	await expect(page.getByRole("option", { name: "Zebra plans" })).toBeVisible();
+	await expect(
+		page.getByRole("option", { name: "Zebra plans" }),
+	).toHaveAttribute("data-highlighted", "");
+	await page.getByRole("option", { name: "Groceries" }).click();
+	await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Groceries",
+	);
+	await page.keyboard.press("Control+k");
+	await search.fill("one.txt");
+	await page.getByRole("option", { name: "Search all files" }).click();
+	await row(page, "deep/Zebra plans/one.txt").dblclick();
+	await expect(page.locator(".sheet")).toBeVisible();
+	await page.getByRole("button", { name: "Close" }).click();
+	await expect(row(page, "deep/Zebra plans/one.txt")).toBeVisible();
+	await deleteObject(request, "deep/Zebra plans/one.txt");
+	await deleteObject(request, "Notes/Groceries.md");
+});
+
+test("formats notes and completes tasks", async ({ page, request }) => {
+	await uploadFile(request, "Notes/Tools.md", "word");
+	await page.goto(`/${BUCKET}/notes`);
+	await page.locator(".note-list nav").getByText("Tools").click();
+	const area = page.getByRole("textbox", { name: "Note", exact: true });
+	await expect(area).toHaveValue("word");
+	await area.press("Control+a");
+	await area.press("Control+b");
+	await expect(area).toHaveValue("**word**");
+	await area.press("Control+z");
+	await expect(area).toHaveValue("word");
+	await page.getByRole("button", { name: "Tasks" }).click();
+	await area.press("End");
+	await area.press("Enter");
+	await area.pressSequentially("second");
+	await expect(area).toHaveValue("- [ ] word\n- [ ] second");
+	await page.getByRole("button", { name: "Preview" }).click();
+	await page.locator(".note-body input").nth(1).click();
+	await expect(page.locator(".note-body input").nth(1)).toBeChecked();
+	await expect
+		.poll(() => read(request, "Notes/Tools.md"))
+		.toBe("- [ ] word\n- [x] second");
+	await deleteObject(request, "Notes/Tools.md");
+});

@@ -144,6 +144,9 @@ export default defineComponent({
 			const view = String(this.$route.query.view ?? "");
 			return ["recent", "favorites", "storage"].includes(view) ? view : "";
 		},
+		queryText(): string {
+			return String(this.$route.query.q ?? "");
+		},
 		user() {
 			return this.mainStore.auth?.username;
 		},
@@ -183,8 +186,13 @@ export default defineComponent({
 			},
 		},
 		view() {
-			this.searchQuery = "";
+			this.searchQuery = this.queryText;
 			this.advanced = false;
+			this.resetAndFetchFiles();
+		},
+		// In the address, so it survives opening a result and going back
+		queryText(text) {
+			this.searchQuery = text;
 			this.resetAndFetchFiles();
 		},
 		"$route.params.file"(file) {
@@ -194,11 +202,11 @@ export default defineComponent({
 			if (file && !preview?.open) this.openPreviewFromKey();
 		},
 		selectedBucket() {
-			this.searchQuery = "";
+			this.searchQuery = this.queryText;
 			this.resetAndFetchFiles();
 		},
 		selectedFolder() {
-			this.searchQuery = "";
+			this.searchQuery = this.queryText;
 			this.resetAndFetchFiles();
 		},
 	},
@@ -666,11 +674,17 @@ export default defineComponent({
 			await this.fetchFiles();
 		},
 		handleSearch: function () {
+			const text = this.searchQuery.trim();
+			if (!this.advanced && !this.view && text !== this.queryText) {
+				const { q, ...query } = this.$route.query;
+				this.$router.push({ query: text ? { ...query, q: text } : query });
+				return;
+			}
 			this.resetAndFetchFiles();
 		},
 		clearSearch: function () {
 			this.searchQuery = "";
-			this.resetAndFetchFiles();
+			this.handleSearch();
 		},
 		fetchFiles: async function (more = false) {
 			if (this.loading || this.loadingMore || !this.hasMore) return;
@@ -827,6 +841,7 @@ export default defineComponent({
 		},
 	},
 	created() {
+		this.searchQuery = this.queryText;
 		this.resetAndFetchFiles();
 	},
 	mounted() {

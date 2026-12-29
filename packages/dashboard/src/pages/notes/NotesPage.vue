@@ -3,10 +3,18 @@ import { api } from "boot/axios";
 import { Button } from "components/ui/button";
 import {
 	ArrowLeft,
+	Bold,
+	Code,
 	Eye,
+	Heading,
+	Italic,
+	Link,
+	List,
+	ListTodo,
 	NotebookPen,
 	Pencil,
 	Plus,
+	Quote,
 	Search,
 	Trash2,
 	X,
@@ -21,6 +29,13 @@ import {
 	timeSince,
 } from "src/appUtils";
 import { restoreFiles } from "src/lib/bulk";
+import {
+	type Edit,
+	type Format,
+	continueList,
+	format,
+	taskMarks,
+} from "src/lib/editor";
 import { feedback } from "src/lib/feedback";
 import { isNotePath, renderNote, resolvePath } from "src/lib/markdown";
 import { loadOriginal } from "src/lib/photos";
@@ -402,6 +417,63 @@ function remove() {
 		});
 }
 
+// ---------- Formatting
+
+const tools = [
+	{ what: "bold", label: "Bold", keys: "Ctrl+B", icon: Bold },
+	{ what: "italic", label: "Italic", keys: "Ctrl+I", icon: Italic },
+	{ what: "heading", label: "Heading", icon: Heading },
+	{ what: "list", label: "List", icon: List },
+	{ what: "tasks", label: "Tasks", icon: ListTodo },
+	{ what: "quote", label: "Quote", icon: Quote },
+	{ what: "code", label: "Code", icon: Code },
+	{ what: "link", label: "Link", keys: "Ctrl+K", icon: Link },
+] as const;
+function change({ from, to, insert, start, end }: Edit) {
+	const element = area.value;
+	if (!element) return;
+	element.focus();
+	element.setSelectionRange(from, to);
+	// The only way that keeps Ctrl+Z working
+	const done = insert
+		? document.execCommand("insertText", false, insert)
+		: from === to || document.execCommand("delete");
+	if (!done) {
+		element.setRangeText(insert, from, to);
+		text.value = element.value;
+	}
+	element.setSelectionRange(start, end);
+}
+function apply(what: Format) {
+	const element = area.value;
+	if (element && writable.value)
+		change(
+			format(element.value, element.selectionStart, element.selectionEnd, what),
+		);
+}
+function writing(event: KeyboardEvent) {
+	const element = area.value;
+	if (!element || event.isComposing) return;
+	const { selectionStart: start, selectionEnd: end } = element;
+	if (event.key === "Enter" && !event.shiftKey && start === end) {
+		const edit = continueList(element.value, start);
+		if (edit) {
+			event.preventDefault();
+			change(edit);
+		}
+	}
+	if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
+		return;
+	const what = ({ b: "bold", i: "italic", k: "link" } as const)[
+		event.key.toLowerCase()
+	];
+	if (!what) return;
+	event.preventDefault();
+	// Ctrl+K also opens the search
+	event.stopPropagation();
+	apply(what);
+}
+
 // ---------- Images
 
 async function paste(event: ClipboardEvent) {
@@ -422,7 +494,11 @@ async function paste(event: ClipboardEvent) {
 		notice({ message: "Image added", timeout: 1500 });
 		if (opened.value !== note) return;
 		const at = area.value?.selectionStart ?? text.value.length;
-		text.value = `${text.value.slice(0, at)}![](${path})${text.value.slice(at)}`;
+		const insert = `![](${path})`;
+		const cursor = at + insert.length;
+		if (area.value)
+			change({ from: at, to: at, insert, start: cursor, end: cursor });
+		else text.value = `${text.value}\n${insert}`;
 	} catch {
 		notice({
 			type: "negative",
@@ -447,7 +523,20 @@ function linked(from: string, link: HTMLElement) {
 		},
 	};
 }
+/** Tasks can be done without editing the text. */
+function toggleTask(box: HTMLInputElement) {
+	const boxes = [...(rendered.value?.querySelectorAll("input") ?? [])];
+	const at = taskMarks(text.value)[boxes.indexOf(box)];
+	if (at === undefined) return;
+	const mark = text.value[at] === " " ? "x" : " ";
+	text.value = text.value.slice(0, at) + mark + text.value.slice(at + 1);
+}
 function follow(event: MouseEvent) {
+	if (event.target instanceof HTMLInputElement) {
+		event.preventDefault();
+		toggleTask(event.target);
+		return;
+	}
 	const link = (event.target as Element).closest<HTMLElement>("a[data-path]");
 	if (!link || !opened.value || event.ctrlKey || event.metaKey) return;
 	event.preventDefault();
@@ -464,6 +553,10 @@ watch([html, () => opened.value?.key], async () => {
 	releaseImages();
 	const note = opened.value;
 	if (!note) return;
+	const boxes = rendered.value?.querySelectorAll("input") ?? [];
+	// When they don't match the text, changing one could change another
+	if (writable.value && taskMarks(text.value).length === boxes.length)
+		for (const box of boxes) box.disabled = false;
 	for (const link of rendered.value?.querySelectorAll<HTMLAnchorElement>(
 		"a[data-path]",
 	) ?? [])
@@ -574,8 +667,9 @@ onBeforeUnmount(() => {
       </header>
       <div v-if="status==='conflict'" class="banner conflict" role="alert"><span class="grow">This note was changed somewhere else.</span><Button variant="outline" @click="discard">Use the other version</Button><Button @click="keepBoth">Keep both</Button></div>
       <div v-else-if="status==='error'" class="banner conflict" role="alert"><span class="grow">Unable to save{{reason?`: ${reason}`:''}}. Your text is still here.</span><Button variant="outline" @click="save">Try again</Button></div>
+      <div v-if="writable&&!preview" class="note-tools" role="toolbar" aria-label="Formatting"><button v-for="tool in tools" :key="tool.what" class="icon-btn" :aria-label="tool.label" :title="tool.label+('keys' in tool?` (${tool.keys})`:'')" @mousedown.prevent @click="apply(tool.what)"><component :is="tool.icon"/></button></div>
       <article v-if="preview" ref="rendered" class="markdown note-body" @click="follow" v-html="html"/>
-      <textarea v-else ref="area" v-model="text" class="note-body" aria-label="Note" placeholder="Write in Markdown. Add #tags to organize, or paste an image." :readonly="!writable" @paste="paste"/>
+      <textarea v-else ref="area" v-model="text" class="note-body" aria-label="Note" placeholder="Write in Markdown. Add #tags to organize, or paste an image." :readonly="!writable" @paste="paste" @keydown="writing"/>
     </section>
     <section v-else class="note"><div class="empty"><NotebookPen/><h2>{{missing==='offline'?'Unable to open the note':missing?'Note not found':'Select a note'}}</h2><Button v-if="missing==='offline'" variant="outline" @click="openNote">Try again</Button><p v-else>{{missing?'It may have been moved or deleted.':`Notes are Markdown files in ${folder}`}}</p></div></section>
   </div>
@@ -600,6 +694,7 @@ onBeforeUnmount(() => {
 .note > header { display: flex; align-items: center; gap: 8px; padding: 14px 22px; border-bottom: 1px solid var(--border); }
 .note > header .switcher { display: flex; }
 .note input.note-title { border: none; background: none; font-size: 19px; font-weight: 620; flex: 1; padding: 4px 6px; letter-spacing: -.03em; }
+.note-tools { display: flex; gap: 2px; padding: 6px clamp(10px, 4vw, 56px); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .save-status { white-space: nowrap; }
 .note .back { display: none; }
 .note textarea.note-body, .note-body { flex: 1; min-height: 0; overflow: auto; padding: 26px clamp(16px, 5vw, 64px); }
